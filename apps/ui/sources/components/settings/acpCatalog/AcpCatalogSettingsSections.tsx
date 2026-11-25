@@ -12,6 +12,7 @@ import { t } from '@/text';
 import { deleteAcpBackendDefinitionV1 } from '@/sync/domains/acpCatalog/acpCatalogCrud';
 import { normalizeAcpCatalogSettingsV1 } from '@/sync/domains/acpCatalog/normalizeAcpCatalogSettingsV1';
 import { useSettingMutable } from '@/sync/domains/state/storage';
+import { ACP_BACKEND_PRESETS } from './createDraftAcpBackend';
 import { getBuiltInGenericAcpAgentIds } from './builtInGenericAcpAgentIds';
 import { Icon } from '@/components/ui/icons/Icon';
 
@@ -44,14 +45,26 @@ export const AcpCatalogSettingsSections = React.memo(function AcpCatalogSettings
         setSettings(deleteAcpBackendDefinitionV1(settings, backendId));
     }, [setSettings, settings]);
 
-    const addBackendItem = (
-        <Item
-            testID="settings.acpCatalog.addBackend"
-            title={t('settings.acpCatalogAddBackend')}
-            subtitle={t('settings.acpCatalogAddBackendSubtitle')}
-            icon={<Icon name="plus-circle" size={29} color={theme.colors.state.success.foreground} />}
-            onPress={() => router.push('/settings/acp-backend')}
-        />
+    const addBackendItems = (
+        <>
+            {ACP_BACKEND_PRESETS.map((preset) => (
+                <Item
+                    key={preset.id}
+                    testID={`settings.acpCatalog.preset.${preset.id}`}
+                    title={preset.title}
+                    subtitle={formatBackendSubtitle(preset.command, preset.args)}
+                    icon={<Icon name="plus-circle" size={29} color={theme.colors.state.success.foreground} />}
+                    onPress={() => router.push({ pathname: '/settings/acp-backend', params: { preset: preset.id } })}
+                />
+            ))}
+            <Item
+                testID="settings.acpCatalog.addBackend"
+                title={t('settings.acpCatalogAddBackend')}
+                subtitle={t('settings.acpCatalogAddBackendSubtitle')}
+                icon={<Icon name="plus-circle" size={29} color={theme.colors.state.success.foreground} />}
+                onPress={() => router.push('/settings/acp-backend')}
+            />
+        </>
     );
 
     return (
@@ -89,12 +102,12 @@ export const AcpCatalogSettingsSections = React.memo(function AcpCatalogSettings
                         onLongPress={() => { void handleDeleteBackend(backend.id); }}
                     />
                 ))}
-                {backends.length === 0 ? addBackendItem : null}
+                {backends.length === 0 ? addBackendItems : null}
             </ItemGroup>
 
             {backends.length > 0 ? (
                 <ItemGroup>
-                    {addBackendItem}
+                    {addBackendItems}
                 </ItemGroup>
             ) : null}
         </>

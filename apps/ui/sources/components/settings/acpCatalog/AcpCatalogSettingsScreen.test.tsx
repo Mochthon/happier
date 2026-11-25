@@ -165,7 +165,7 @@ describe('AcpCatalogSettingsScreen', () => {
         );
     });
 
-    it('shows only the add backend row inside the titled custom backends group when no configured backends exist', async () => {
+    it('opens the editor with Qoder or TRAE selected from the custom backends group', async () => {
         shared.settingsState.value = {
             v: 2,
             backends: [],
@@ -184,5 +184,17 @@ describe('AcpCatalogSettingsScreen', () => {
         expect(backendRows).toHaveLength(0);
         expect(customBackendsGroup).toBeTruthy();
         expect(screen.findAllByTestId('settings.acpCatalog.itemGroup.untitled')).toHaveLength(0);
+
+        screen.pressRow('settings.acpCatalog.preset.qoder');
+        screen.pressRow('settings.acpCatalog.preset.trae');
+
+        expect(shared.routerPushSpy).toHaveBeenNthCalledWith(1, {
+            pathname: '/settings/acp-backend',
+            params: { preset: 'qoder' },
+        });
+        expect(shared.routerPushSpy).toHaveBeenNthCalledWith(2, {
+            pathname: '/settings/acp-backend',
+            params: { preset: 'trae' },
+        });
     });
 });

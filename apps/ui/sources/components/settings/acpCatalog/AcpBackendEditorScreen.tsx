@@ -25,7 +25,7 @@ import { t } from '@/text';
 import { normalizeAcpCatalogSettingsV1 } from '@/sync/domains/acpCatalog/normalizeAcpCatalogSettingsV1';
 import { upsertAcpBackendDefinitionV1 } from '@/sync/domains/acpCatalog/acpCatalogCrud';
 import { useSettingMutable } from '@/sync/domains/state/storage';
-import { createDraftAcpBackend } from './createDraftAcpBackend';
+import { createDraftAcpBackend, createPresetAcpBackendDraft } from './createDraftAcpBackend';
 import { parseMultilineField, stringifyMultilineField } from './multilineFields';
 import { resolveAcpBackendTransportProfile } from './resolveAcpBackendTransportProfile';
 import { Icon } from '@/components/ui/icons/Icon';
@@ -79,16 +79,18 @@ function withUpdatedAt<T extends Record<string, unknown>>(draft: T): T & Readonl
 export const AcpBackendEditorScreen = React.memo(function AcpBackendEditorScreen() {
     const { theme } = useUnistyles();
     const router = useRouter();
-    const { backendId } = useLocalSearchParams<{ backendId?: string }>();
+    const { backendId, preset } = useLocalSearchParams<{ backendId?: string; preset?: string }>();
     const [settingsRaw, setSettings] = useSettingMutable('acpCatalogSettingsV1');
     const [secrets, setSecrets] = useSettingMutable('secrets');
     const settings = React.useMemo(() => normalizeAcpCatalogSettingsV1(settingsRaw), [settingsRaw]);
     const existing = React.useMemo(() => settings.backends.find((entry) => entry.id === backendId) ?? null, [backendId, settings.backends]);
-    const [draft, setDraft] = React.useState<AcpBackendDefinitionV1>(() => existing ?? createDraftAcpBackend());
+    const [draft, setDraft] = React.useState<AcpBackendDefinitionV1>(() =>
+        existing ?? createPresetAcpBackendDraft(preset, settings.backends),
+    );
 
     React.useEffect(() => {
-        setDraft(existing ?? createDraftAcpBackend());
-    }, [existing]);
+        if (backendId) setDraft(existing ?? createDraftAcpBackend());
+    }, [backendId, existing]);
 
     const [authSupportMenuOpen, setAuthSupportMenuOpen] = React.useState(false);
     const [authParserMenuOpen, setAuthParserMenuOpen] = React.useState(false);
@@ -129,7 +131,7 @@ export const AcpBackendEditorScreen = React.memo(function AcpBackendEditorScreen
                 }
                 : undefined,
         });
-        if (!parsed.success) {
+        if (!parsed.success || (preset && !existing && settings.backends.some((entry) => entry.id === parsed.data.id))) {
             Modal.alert(t('common.error'), t('settings.acpCatalogValidationFailed'));
             return;
         }
@@ -139,7 +141,7 @@ export const AcpBackendEditorScreen = React.memo(function AcpBackendEditorScreen
         } catch (error) {
             Modal.alert(t('common.error'), error instanceof Error ? error.message : t('errors.unknownError'));
         }
-    }, [draft, router, setSettings, settings]);
+    }, [draft, existing, preset, router, setSettings, settings]);
 
     const handleDelete = React.useCallback(async () => {
         if (!existing) {

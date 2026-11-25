@@ -10,13 +10,14 @@ import { installAcpCatalogSettingsCommonModuleMocks } from './acpCatalogSettings
 const state = vi.hoisted(() => ({
     settings: { v: 2, backends: [] } as AcpCatalogSettingsV1,
     backendId: undefined as string | undefined,
+    preset: undefined as string | undefined,
     setSettings: vi.fn<(settings: AcpCatalogSettingsV1) => void>(),
 }));
 
 installAcpCatalogSettingsCommonModuleMocks({
     router: async () => {
         const { createExpoRouterMock } = await import('@/dev/testkit/mocks/router');
-        return createExpoRouterMock({ params: () => ({ backendId: state.backendId }) }).module;
+        return createExpoRouterMock({ params: () => ({ backendId: state.backendId, preset: state.preset }) }).module;
     },
     storage: async () => {
         const { createStorageModuleStub } = await import('@/dev/testkit/mocks/storage');
@@ -34,7 +35,37 @@ describe('AcpBackendEditorScreen', () => {
     beforeEach(() => {
         state.settings = { v: 2, backends: [] };
         state.backendId = undefined;
+        state.preset = undefined;
         state.setSettings.mockReset();
+    });
+
+    it.each([
+        { preset: 'qoder', command: 'qodercli', args: ['--acp'] },
+        { preset: 'trae', command: 'traecli', args: ['acp', 'serve'] },
+    ])('saves the $preset launcher as a resumable custom backend without replacing an existing backend', async ({ preset, command, args }) => {
+        state.preset = preset;
+        const existing = {
+            ...createDraftAcpBackend(),
+            id: preset,
+            name: preset,
+            title: 'My existing backend',
+            command: 'my-acp-wrapper',
+        };
+        state.settings.backends.push(existing);
+        const { AcpBackendEditorScreen } = await import('./AcpBackendEditorScreen');
+        const screen = await renderScreen(React.createElement(AcpBackendEditorScreen));
+
+        await screen.pressByTestIdAsync('settings.acpCatalog.backendEditor.save');
+
+        expect(state.setSettings.mock.lastCall?.[0].backends).toEqual([
+            existing,
+            expect.objectContaining({
+                id: `${preset}-2`,
+                command,
+                args,
+                capabilities: expect.objectContaining({ supportsLoadSession: true }),
+            }),
+        ]);
     });
 
     it.each([false, true])('saves the edited resume declaration for a backend initially set to %s', async (initialSupport) => {

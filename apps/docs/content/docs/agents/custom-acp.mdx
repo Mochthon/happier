@@ -127,6 +127,23 @@ For example:
 
 ## Common use cases
 
+### Qoder and TRAE sessions
+
+Install and sign in to the CLI on the machine and OS account running the
+Happier daemon. The development build offers two presets under **Custom backends**.
+
+| Preset | ACP command | Sign in |
+| --- | --- | --- |
+| [Qoder CLI](https://qoder.com/cli) | `qodercli --acp` | `qodercli login` |
+| [TRAE CLI](https://docs.trae.cn/cli_get-started-with-trae-cli-2) | `traecli acp serve` | `traecli login` |
+
+Choose the preset, review its launcher, and save. If your TRAE installer provides
+`traex`, use it as the command and keep the `acp` and `serve` arguments. You can
+also enter the executable's absolute path if the daemon's PATH does not include it.
+Then select the saved backend when creating a session. Happier can resume a
+session on the same machine when the installed CLI advertises ACP session loading
+and still has the session.
+
 ### One CLI, multiple backend choices
 
 If you want multiple variants of the same CLI, create multiple custom ACP backends.
