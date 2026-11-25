@@ -206,6 +206,31 @@ not reverse the migration. Follow the downgrade warning on the
 preserve pending drafts and messages, and do not delete the profile to diagnose
 rendering performance. No second storage writer or profile migration is added.
 
+### Ubuntu 20.04 desktop in Docker
+
+Ubuntu 20.04 x86_64 provides glibc 2.31 and WebKitGTK 4.0. The Linux desktop
+DEB requires glibc 2.35 and WebKitGTK 4.1. Use the repository's desktop
+launcher to install the DEB in an Ubuntu 22.04 container and display the app
+on your Ubuntu 20.04 desktop.
+
+You need a local Docker Engine, `xauth`, and a graphical session with a local
+X11 socket and an Xauthority cookie. Download the x86_64 DEB and its matching
+SHA-256 file from the [desktop releases](https://github.com/happier-dev/happier/releases/tag/ui-desktop-stable).
+Verify the checksum in the download directory, then run these commands from the
+repository root with the verified DEB path.
+
+```bash
+bash docker/desktop/happier-desktop.sh build /path/to/happier-linux-x86_64.deb
+bash docker/desktop/happier-desktop.sh run
+```
+
+Run the same build command with a newer verified package to update. The Docker
+volume `happier-desktop-profile` retains the app profile across builds and
+launches. The app connects to servers and agent machines over the network.
+Set up those machines separately. The container has its own home directory
+and D-Bus session, so host daemon setup, host login startup, and OS-level
+callback and file associations are outside this setup.
+
 ## Desktop-initiated CLI acquisition
 
 The desktop app acquires the Happier CLI itself; the user never runs an installer to connect the
