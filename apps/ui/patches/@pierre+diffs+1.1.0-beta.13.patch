@@ -1,0 +1,66 @@
+diff --git a/node_modules/@pierre/diffs/dist/constants.js b/node_modules/@pierre/diffs/dist/constants.js
+--- a/node_modules/@pierre/diffs/dist/constants.js
++++ b/node_modules/@pierre/diffs/dist/constants.js
+@@ -5,7 +5,13 @@
+ const UNIFIED_DIFF_FILE_BREAK_REGEX = /(?=^---\s+\S)/gm;
+ const FILE_CONTEXT_BLOB = /(?=^@@ )/gm;
+ const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?: (.*))?/m;
+-const SPLIT_WITH_NEWLINES = /(?<=\n)/;
++// Keep line endings without lookbehind, which WebKitGTK 2.38 cannot parse.
++const SPLIT_WITH_NEWLINES = {
++	[Symbol.split](input, limit) {
++		const lines = String(input).match(/[^\n]*\n|[^\n]+/g) ?? [""];
++		return limit === undefined ? lines : lines.slice(0, limit >>> 0);
++	}
++};
+ const FILENAME_HEADER_REGEX = /^(---|\+\+\+)\s+([^\t\r\n]+)/;
+ const FILENAME_HEADER_REGEX_GIT = /^(---|\+\+\+)\s+[ab]\/([^\t\r\n]+)/;
+ const ALTERNATE_FILE_NAMES_GIT = /^diff --git (?:"a\/(.+?)"|a\/(.+?)) (?:"b\/(.+?)"|b\/(.+?))$/;
+diff --git a/node_modules/@pierre/diffs/dist/constants.d.ts b/node_modules/@pierre/diffs/dist/constants.d.ts
+--- a/node_modules/@pierre/diffs/dist/constants.d.ts
++++ b/node_modules/@pierre/diffs/dist/constants.d.ts
+@@ -7,7 +7,7 @@
+ declare const UNIFIED_DIFF_FILE_BREAK_REGEX: RegExp;
+ declare const FILE_CONTEXT_BLOB: RegExp;
+ declare const HUNK_HEADER: RegExp;
+-declare const SPLIT_WITH_NEWLINES: RegExp;
++declare const SPLIT_WITH_NEWLINES: { [Symbol.split](input: string, limit?: number): string[] };
+ declare const FILENAME_HEADER_REGEX: RegExp;
+ declare const FILENAME_HEADER_REGEX_GIT: RegExp;
+ declare const ALTERNATE_FILE_NAMES_GIT: RegExp;
+diff --git a/node_modules/@pierre/diffs/dist/worker/worker.js b/node_modules/@pierre/diffs/dist/worker/worker.js
+--- a/node_modules/@pierre/diffs/dist/worker/worker.js
++++ b/node_modules/@pierre/diffs/dist/worker/worker.js
+@@ -5,7 +5,13 @@
+ import { transformerStyleToClass } from "@shikijs/transformers";
+ 
+ //#region src/constants.ts
+-const SPLIT_WITH_NEWLINES = /(?<=\n)/;
++// Keep line endings without lookbehind, which WebKitGTK 2.38 cannot parse.
++const SPLIT_WITH_NEWLINES = {
++	[Symbol.split](input, limit) {
++		const lines = String(input).match(/[^\n]*\n|[^\n]+/g) ?? [""];
++		return limit === undefined ? lines : lines.slice(0, limit >>> 0);
++	}
++};
+ const DEFAULT_THEMES = {
+ 	dark: "pierre-dark",
+ 	light: "pierre-light"
+diff --git a/node_modules/@pierre/diffs/dist/worker/worker-portable.js b/node_modules/@pierre/diffs/dist/worker/worker-portable.js
+--- a/node_modules/@pierre/diffs/dist/worker/worker-portable.js
++++ b/node_modules/@pierre/diffs/dist/worker/worker-portable.js
+@@ -12087,7 +12087,13 @@
+ const UNIFIED_DIFF_FILE_BREAK_REGEX = /(?=^---\s+\S)/gm;
+ const FILE_CONTEXT_BLOB = /(?=^@@ )/gm;
+ const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?: (.*))?/m;
+-const SPLIT_WITH_NEWLINES = /(?<=\n)/;
++// Keep line endings without lookbehind, which WebKitGTK 2.38 cannot parse.
++const SPLIT_WITH_NEWLINES = {
++	[Symbol.split](input, limit) {
++		const lines = String(input).match(/[^\n]*\n|[^\n]+/g) ?? [""];
++		return limit === undefined ? lines : lines.slice(0, limit >>> 0);
++	}
++};
+ const FILENAME_HEADER_REGEX = /^(---|\+\+\+)\s+([^\t\r\n]+)/;
+ const FILENAME_HEADER_REGEX_GIT = /^(---|\+\+\+)\s+[ab]\/([^\t\r\n]+)/;
+ const ALTERNATE_FILE_NAMES_GIT = /^diff --git (?:"a\/(.+?)"|a\/(.+?)) (?:"b\/(.+?)"|b\/(.+?))$/;

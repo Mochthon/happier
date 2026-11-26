@@ -331,9 +331,12 @@ mod app_updates {
                 app.cleanup_before_exit();
             })
         };
+        let updater = match updater.build() {
+            Ok(updater) => updater,
+            Err(tauri_plugin_updater::Error::EmptyEndpoints) => return Ok(None),
+            Err(error) => return Err(error.to_string()),
+        };
         let update = updater
-            .build()
-            .map_err(|e| e.to_string())?
             .check()
             .await
             .map_err(|e| e.to_string())?;

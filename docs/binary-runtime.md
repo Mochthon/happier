@@ -206,30 +206,31 @@ not reverse the migration. Follow the downgrade warning on the
 preserve pending drafts and messages, and do not delete the profile to diagnose
 rendering performance. No second storage writer or profile migration is added.
 
-### Ubuntu 20.04 desktop in Docker
+### Native Ubuntu 20.04 desktop
 
-Ubuntu 20.04 x86_64 provides glibc 2.31 and WebKitGTK 4.0. The Linux desktop
-DEB requires glibc 2.35 and WebKitGTK 4.1. Use the repository's desktop
-launcher to install the DEB in an Ubuntu 22.04 container and display the app
-on your Ubuntu 20.04 desktop.
+The Ubuntu 20.04 amd64 package uses the system's glibc 2.31, GTK 3, WebKitGTK
+4.0 (2.38 or newer), and libsoup 2. Install the Ubuntu 20.04 build with
+`sudo apt install ./happier-ubuntu20_*_amd64.deb` and open **Happier Ubuntu 20.04**
+from the desktop menu. APT installs the system libraries. Install a newer build
+of this package with APT when updating. It has its own desktop profile so each
+WebKit version can manage its own IndexedDB data.
 
-You need a local Docker Engine, `xauth`, and a graphical session with a local
-X11 socket and an Xauthority cookie. Download the x86_64 DEB and its matching
-SHA-256 file from the [desktop releases](https://github.com/happier-dev/happier/releases/tag/ui-desktop-stable).
-Verify the checksum in the download directory, then run these commands from the
-repository root with the verified DEB path.
+Build the package on an amd64 Ubuntu 20.04 build host with the repository's
+Node, Yarn, Bun, and Rust toolchains. From the repository root, install the
+system build dependencies, prepare the app and sidecar, and build the DEB.
 
 ```bash
-bash docker/desktop/happier-desktop.sh build /path/to/happier-linux-x86_64.deb
-bash docker/desktop/happier-desktop.sh run
+sudo apt install build-essential binutils curl patch pkg-config libgtk-3-dev \
+  libwebkit2gtk-4.0-dev libayatana-appindicator3-dev libssl-dev librsvg2-dev
+yarn install --frozen-lockfile
+yarn --cwd apps/ui tauri:prepare:build
+node scripts/pipeline/tauri/build-ubuntu20-desktop.mjs ./out
 ```
 
-Run the same build command with a newer verified package to update. The Docker
-volume `happier-desktop-profile` retains the app profile across builds and
-launches. The app connects to servers and agent machines over the network.
-Set up those machines separately. The container has its own home directory
-and D-Bus session, so host daemon setup, host login startup, and OS-level
-callback and file associations are outside this setup.
+The build applies the compatibility patches to the locked Rust dependencies in
+a temporary directory. Older WebKitGTK uses Tauri's authenticated message
+bridge for IPC and supports cookie queries by URL. The package includes the
+same Expo frontend and `hsetup` sidecar used by the desktop build.
 
 ## Desktop-initiated CLI acquisition
 

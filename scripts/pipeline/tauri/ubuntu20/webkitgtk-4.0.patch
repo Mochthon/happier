@@ -1,0 +1,511 @@
+diff --git a/javascriptcore-rs-sys/Cargo.toml b/javascriptcore-rs-sys/Cargo.toml
+--- a/javascriptcore-rs-sys/Cargo.toml
++++ b/javascriptcore-rs-sys/Cargo.toml
+@@ -37,7 +37,7 @@
+ ]
+ 
+ [package.metadata.system-deps.javascriptcoregtk_4_1]
+-name = "javascriptcoregtk-4.1"
++name = "javascriptcoregtk-4.0"
+ version = "2.24"
+ 
+ [package.metadata.system-deps.javascriptcoregtk_4_1.v2_28]
+diff --git a/javascriptcore-rs-sys/src/lib.rs b/javascriptcore-rs-sys/src/lib.rs
+--- a/javascriptcore-rs-sys/src/lib.rs
++++ b/javascriptcore-rs-sys/src/lib.rs
+@@ -372,7 +372,7 @@
+   }
+ }
+ 
+-#[link(name = "javascriptcoregtk-4.1")]
++#[link(name = "javascriptcoregtk-4.0")]
+ extern "C" {
+ 
+   //=========================================================================
+diff --git a/javascriptcore-rs-sys/tests/abi.rs b/javascriptcore-rs-sys/tests/abi.rs
+--- a/javascriptcore-rs-sys/tests/abi.rs
++++ b/javascriptcore-rs-sys/tests/abi.rs
+@@ -14,7 +14,7 @@
+ use std::str;
+ use tempfile::Builder;
+ 
+-static PACKAGES: &[&str] = &["javascriptcoregtk-4.1"];
++static PACKAGES: &[&str] = &["javascriptcoregtk-4.0"];
+ 
+ #[derive(Clone, Debug)]
+ struct Compiler {
+diff --git a/soup2/Cargo.toml b/soup2/Cargo.toml
+--- a/soup2/Cargo.toml
++++ b/soup2/Cargo.toml
+@@ -32,10 +32,10 @@
+ package = "soup2-sys"
+ 
+ [dependencies.gio]
+-version = "0.15"
++version = "0.18"
+ 
+ [dependencies.glib]
+-version = "0.15"
++version = "0.18"
+ 
+ [dependencies.libc]
+ version = "0.2"
+diff --git a/soup2/src/auto/request.rs b/soup2/src/auto/request.rs
+--- a/soup2/src/auto/request.rs
++++ b/soup2/src/auto/request.rs
+@@ -43,7 +43,7 @@
+     fn send(&self, cancellable: Option<&impl IsA<gio::Cancellable>>) -> Result<gio::InputStream, glib::Error>;
+ 
+     #[doc(alias = "soup_request_send_async")]
+-    fn send_async<P: FnOnce(Result<gio::InputStream, glib::Error>) + Send + 'static>(&self, cancellable: Option<&impl IsA<gio::Cancellable>>, callback: P);
++    fn send_async<P: FnOnce(Result<gio::InputStream, glib::Error>) + 'static>(&self, cancellable: Option<&impl IsA<gio::Cancellable>>, callback: P);
+ 
+     
+     fn send_async_future(&self) -> Pin<Box_<dyn std::future::Future<Output = Result<gio::InputStream, glib::Error>> + 'static>>;
+@@ -82,14 +82,18 @@
+         }
+     }
+ 
+-    fn send_async<P: FnOnce(Result<gio::InputStream, glib::Error>) + Send + 'static>(&self, cancellable: Option<&impl IsA<gio::Cancellable>>, callback: P) {
+-        let user_data: Box_<P> = Box_::new(callback);
+-        unsafe extern "C" fn send_async_trampoline<P: FnOnce(Result<gio::InputStream, glib::Error>) + Send + 'static>(_source_object: *mut glib::gobject_ffi::GObject, res: *mut gio::ffi::GAsyncResult, user_data: glib::ffi::gpointer) {
++    fn send_async<P: FnOnce(Result<gio::InputStream, glib::Error>) + 'static>(&self, cancellable: Option<&impl IsA<gio::Cancellable>>, callback: P) {
++        let main_context = glib::MainContext::ref_thread_default();
++        let is_owner = main_context.is_owner();
++        let acquired = (!is_owner).then(|| main_context.acquire().ok()).flatten();
++        assert!(is_owner || acquired.is_some(), "Async operations require the thread to own its MainContext");
++        let user_data = Box_::new(glib::thread_guard::ThreadGuard::new(callback));
++        unsafe extern "C" fn send_async_trampoline<P: FnOnce(Result<gio::InputStream, glib::Error>) + 'static>(_source_object: *mut glib::gobject_ffi::GObject, res: *mut gio::ffi::GAsyncResult, user_data: glib::ffi::gpointer) {
+             let mut error = ptr::null_mut();
+             let ret = ffi::soup_request_send_finish(_source_object as *mut _, res, &mut error);
+             let result = if error.is_null() { Ok(from_glib_full(ret)) } else { Err(from_glib_full(error)) };
+-            let callback: Box_<P> = Box_::from_raw(user_data as *mut _);
+-            callback(result);
++            let callback: Box_<glib::thread_guard::ThreadGuard<P>> = Box_::from_raw(user_data as *mut _);
++            callback.into_inner()(result);
+         }
+         let callback = send_async_trampoline::<P>;
+         unsafe {
+diff --git a/soup2/src/auto/session.rs b/soup2/src/auto/session.rs
+--- a/soup2/src/auto/session.rs
++++ b/soup2/src/auto/session.rs
+@@ -191,7 +191,7 @@
+     #[cfg(any(feature = "v2_42", feature = "dox"))]
+     #[cfg_attr(feature = "dox", doc(cfg(feature = "v2_42")))]
+     #[doc(alias = "soup_session_send_async")]
+-    fn send_async<P: FnOnce(Result<gio::InputStream, glib::Error>) + Send + 'static>(&self, msg: &impl IsA<Message>, cancellable: Option<&impl IsA<gio::Cancellable>>, callback: P);
++    fn send_async<P: FnOnce(Result<gio::InputStream, glib::Error>) + 'static>(&self, msg: &impl IsA<Message>, cancellable: Option<&impl IsA<gio::Cancellable>>, callback: P);
+ 
+     
+     #[cfg(any(feature = "v2_42", feature = "dox"))]
+@@ -727,14 +727,18 @@
+ 
+     #[cfg(any(feature = "v2_42", feature = "dox"))]
+     #[cfg_attr(feature = "dox", doc(cfg(feature = "v2_42")))]
+-    fn send_async<P: FnOnce(Result<gio::InputStream, glib::Error>) + Send + 'static>(&self, msg: &impl IsA<Message>, cancellable: Option<&impl IsA<gio::Cancellable>>, callback: P) {
+-        let user_data: Box_<P> = Box_::new(callback);
+-        unsafe extern "C" fn send_async_trampoline<P: FnOnce(Result<gio::InputStream, glib::Error>) + Send + 'static>(_source_object: *mut glib::gobject_ffi::GObject, res: *mut gio::ffi::GAsyncResult, user_data: glib::ffi::gpointer) {
++    fn send_async<P: FnOnce(Result<gio::InputStream, glib::Error>) + 'static>(&self, msg: &impl IsA<Message>, cancellable: Option<&impl IsA<gio::Cancellable>>, callback: P) {
++        let main_context = glib::MainContext::ref_thread_default();
++        let is_owner = main_context.is_owner();
++        let acquired = (!is_owner).then(|| main_context.acquire().ok()).flatten();
++        assert!(is_owner || acquired.is_some(), "Async operations require the thread to own its MainContext");
++        let user_data = Box_::new(glib::thread_guard::ThreadGuard::new(callback));
++        unsafe extern "C" fn send_async_trampoline<P: FnOnce(Result<gio::InputStream, glib::Error>) + 'static>(_source_object: *mut glib::gobject_ffi::GObject, res: *mut gio::ffi::GAsyncResult, user_data: glib::ffi::gpointer) {
+             let mut error = ptr::null_mut();
+             let ret = ffi::soup_session_send_finish(_source_object as *mut _, res, &mut error);
+             let result = if error.is_null() { Ok(from_glib_full(ret)) } else { Err(from_glib_full(error)) };
+-            let callback: Box_<P> = Box_::from_raw(user_data as *mut _);
+-            callback(result);
++            let callback: Box_<glib::thread_guard::ThreadGuard<P>> = Box_::from_raw(user_data as *mut _);
++            callback.into_inner()(result);
+         }
+         let callback = send_async_trampoline::<P>;
+         unsafe {
+diff --git a/soup2/src/lib.rs b/soup2/src/lib.rs
+--- a/soup2/src/lib.rs
++++ b/soup2/src/lib.rs
+@@ -1,5 +1,6 @@
+ mod auto;
+ pub use auto::*;
++pub use ffi;
+ 
+ /// Asserts that this is the main thread and `gtk::init` has been called.
+ macro_rules! assert_initialized_main_thread {
+diff --git a/soup2-sys/Cargo.toml b/soup2-sys/Cargo.toml
+--- a/soup2-sys/Cargo.toml
++++ b/soup2-sys/Cargo.toml
+@@ -105,13 +105,13 @@
+ version = "1.0"
+ 
+ [dependencies.gio-sys]
+-version = "0.15"
++version = "0.18"
+ 
+ [dependencies.glib-sys]
+-version = "0.15"
++version = "0.18"
+ 
+ [dependencies.gobject-sys]
+-version = "0.15"
++version = "0.18"
+ 
+ [dependencies.libc]
+ version = "0.2"
+@@ -121,7 +121,7 @@
+ [dev-dependencies.tempfile]
+ version = "3"
+ [build-dependencies.system-deps]
+-version = "5"
++version = "6"
+ 
+ [features]
+ dox = []
+diff --git a/tauri/Cargo.toml b/tauri/Cargo.toml
+--- a/tauri/Cargo.toml
++++ b/tauri/Cargo.toml
+@@ -338,7 +338,7 @@
+ 
+ [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies.webkit2gtk]
+ version = "2"
+-features = ["v2_40"]
++features = ["v2_38"]
+ optional = true
+ 
+ [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "windows", target_os = "macos"))'.dependencies.muda]
+diff --git a/tauri/scripts/ipc-protocol.js b/tauri/scripts/ipc-protocol.js
+--- a/tauri/scripts/ipc-protocol.js
++++ b/tauri/scripts/ipc-protocol.js
+@@ -14,7 +14,7 @@
+   const processIpcMessage = __RAW_process_ipc_message_fn__
+   const osName = __TEMPLATE_os_name__
+   const fetchChannelDataCommand = __TEMPLATE_fetch_channel_data_command__
+-  let customProtocolIpcFailed = false
++  let customProtocolIpcFailed = osName === 'linux'
+ 
+   // on Android we never use it because Android does not have support to reading the request body
+   const canUseCustomProtocol = osName !== 'android'
+diff --git a/tauri-runtime/Cargo.toml b/tauri-runtime/Cargo.toml
+--- a/tauri-runtime/Cargo.toml
++++ b/tauri-runtime/Cargo.toml
+@@ -102,7 +102,7 @@
+ 
+ [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies.webkit2gtk]
+ version = "=2.0"
+-features = ["v2_40"]
++features = ["v2_38"]
+ 
+ [target.'cfg(target_os = "android")'.dependencies.jni]
+ version = "0.21"
+diff --git a/tauri-runtime-wry/Cargo.toml b/tauri-runtime-wry/Cargo.toml
+--- a/tauri-runtime-wry/Cargo.toml
++++ b/tauri-runtime-wry/Cargo.toml
+@@ -97,7 +97,6 @@
+ version = "0.57.0"
+ features = [
+     "os-webview",
+-    "linux-body",
+ ]
+ default-features = false
+ 
+@@ -110,7 +109,7 @@
+ 
+ [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies.webkit2gtk]
+ version = "=2.0"
+-features = ["v2_40"]
++features = ["v2_38"]
+ 
+ [target.'cfg(target_os = "android")'.dependencies.jni]
+ version = "0.21"
+diff --git a/webkit2gtk/Cargo.toml b/webkit2gtk/Cargo.toml
+--- a/webkit2gtk/Cargo.toml
++++ b/webkit2gtk/Cargo.toml
+@@ -179,5 +179,6 @@
+ version = "1.8"
+ 
+ [dependencies.soup]
+-version = "0.5"
+-package = "soup3"
++version = "0.2"
++features = ["v2_70"]
++package = "soup2"
+diff --git a/webkit2gtk/src/auto/uri_request.rs b/webkit2gtk/src/auto/uri_request.rs
+--- a/webkit2gtk/src/auto/uri_request.rs
++++ b/webkit2gtk/src/auto/uri_request.rs
+@@ -88,6 +88,16 @@
+     }
+   }
+ 
++  fn append_http_header(&self, name: &str, value: &str) {
++    // The request owns its headers. Copying the Soup2 boxed value would leave the request unchanged.
++    unsafe {
++      let headers = ffi::webkit_uri_request_get_http_headers(self.as_ref().to_glib_none().0);
++      if !headers.is_null() {
++        soup::ffi::soup_message_headers_append(headers, name.to_glib_none().0, value.to_glib_none().0);
++      }
++    }
++  }
++
+   #[cfg(feature = "v2_12")]
+   #[cfg_attr(docsrs, doc(cfg(feature = "v2_12")))]
+   #[doc(alias = "webkit_uri_request_get_http_method")]
+diff --git a/webkit2gtk-sys/Cargo.toml b/webkit2gtk-sys/Cargo.toml
+--- a/webkit2gtk-sys/Cargo.toml
++++ b/webkit2gtk-sys/Cargo.toml
+@@ -55,7 +55,7 @@
+ all-features = true
+ 
+ [package.metadata.system-deps.webkit2gtk_4_1]
+-name = "webkit2gtk-4.1"
++name = "webkit2gtk-4.0"
+ version = "2.4"
+ 
+ [package.metadata.system-deps.webkit2gtk_4_1.v2_6]
+@@ -171,8 +171,9 @@
+ version = "0.2"
+ 
+ [dependencies.soup]
+-version = "0.5"
+-package = "soup3-sys"
++version = "0.2"
++features = ["v2_70"]
++package = "soup2-sys"
+ 
+ [dev-dependencies.shell-words]
+ version = "1.0.0"
+diff --git a/webkit2gtk-sys/src/lib.rs b/webkit2gtk-sys/src/lib.rs
+--- a/webkit2gtk-sys/src/lib.rs
++++ b/webkit2gtk-sys/src/lib.rs
+@@ -3128,8 +3128,8 @@
+   }
+ }
+ 
+-#[link(name = "webkit2gtk-4.1")]
+-#[link(name = "javascriptcoregtk-4.1")]
++#[link(name = "webkit2gtk-4.0")]
++#[link(name = "javascriptcoregtk-4.0")]
+ extern "C" {
+ 
+   //=========================================================================
+diff --git a/wry/Cargo.toml b/wry/Cargo.toml
+--- a/wry/Cargo.toml
++++ b/wry/Cargo.toml
+@@ -59,7 +59,7 @@
+     "webkit2gtk",
+     "webkit2gtk-sys",
+     "dep:gtk",
+-    "soup3",
++    "soup2",
+ ]
+ serde = ["dpi/serde"]
+ tracing = ["dep:tracing"]
+@@ -216,8 +216,9 @@
+ [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies.percent-encoding]
+ version = "2.3"
+ 
+-[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies.soup3]
+-version = "0.5"
++[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies.soup2]
++version = "0.2"
++features = ["v2_70"]
+ optional = true
+ 
+ [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies.webkit2gtk]
+diff --git a/wry/src/webkitgtk/mod.rs b/wry/src/webkitgtk/mod.rs
+--- a/wry/src/webkitgtk/mod.rs
++++ b/wry/src/webkitgtk/mod.rs
+@@ -5,7 +5,6 @@
+ #[cfg(feature = "x11")]
+ use dpi::LogicalPosition;
+ use dpi::LogicalSize;
+-use ffi::CookieManageExt;
+ #[cfg(feature = "x11")]
+ use gdkx11::{
+   ffi::{gdk_x11_window_foreign_new_for_display, GdkX11Display},
+@@ -1070,7 +1069,7 @@
+ 
+     let expires = cookie.expires();
+     let expires = match expires {
+-      Some(datetime) => cookie::time::OffsetDateTime::from_unix_timestamp(datetime.to_unix())
++      Some(mut datetime) => cookie::time::OffsetDateTime::from_unix_timestamp(datetime.to_time_t())
+         .ok()
+         .map(cookie::Expiration::DateTime),
+       None => Some(cookie::Expiration::Session),
+@@ -1095,7 +1094,7 @@
+     );
+ 
+     if let Some(dt) = cookie.expires_datetime() {
+-      soup_cookie.set_expires(&gtk::glib::DateTime::from_unix_utc(dt.unix_timestamp()).unwrap());
++      soup_cookie.set_expires(&mut soup::Date::from_time_t(dt.unix_timestamp()));
+     }
+ 
+     if let Some(http_only) = cookie.http_only() {
+@@ -1145,30 +1144,10 @@
+   }
+ 
+   pub fn cookies(&self) -> Result<Vec<cookie::Cookie<'static>>> {
+-    let (tx, rx) = std::sync::mpsc::channel();
+-    if let Some(cookies_manager) = self
+-      .webview
+-      .website_data_manager()
+-      .and_then(|manager| manager.cookie_manager())
+-    {
+-      cookies_manager.all_cookies(None::<&Cancellable>, move |cookies| {
+-        let cookies = cookies.map(|cookies| {
+-          cookies
+-            .into_iter()
+-            .map(Self::cookie_from_soup_cookie)
+-            .collect()
+-        });
+-        let _ = tx.send(cookies);
+-      })
+-    }
+-
+-    loop {
+-      gtk::main_iteration();
+-
+-      if let Ok(response) = rx.try_recv() {
+-        return response.map_err(Into::into);
+-      }
+-    }
++    Err(gtk::glib::Error::new(
++      gtk::gio::IOErrorEnum::NotSupported,
++      "WebKitGTK 2.38 supports cookie queries by URL, but cannot enumerate all cookies",
++    ).into())
+   }
+ 
+   pub fn set_cookie(&self, cookie: &cookie::Cookie<'_>) -> Result<()> {
+@@ -1273,87 +1252,3 @@
+   scale_factor / BASE_DPI
+ }
+ 
+-mod ffi {
+-  use gtk::{
+-    gdk,
+-    gio::{
+-      self,
+-      ffi::{GAsyncReadyCallback, GCancellable},
+-      prelude::*,
+-      Cancellable,
+-    },
+-    glib::{
+-      self,
+-      translate::{FromGlibPtrContainer, ToGlibPtr},
+-    },
+-  };
+-  use webkit2gtk::CookieManager;
+-  use webkit2gtk_sys::WebKitCookieManager;
+-
+-  pub trait CookieManageExt: IsA<CookieManager> + 'static {
+-    fn all_cookies<P: FnOnce(std::result::Result<Vec<soup::Cookie>, glib::Error>) + 'static>(
+-      &self,
+-      cancellable: Option<&impl IsA<Cancellable>>,
+-      callback: P,
+-    ) {
+-      let main_context = glib::MainContext::ref_thread_default();
+-      let is_main_context_owner = main_context.is_owner();
+-      let has_acquired_main_context = (!is_main_context_owner)
+-        .then(|| main_context.acquire().ok())
+-        .flatten();
+-      assert!(
+-        is_main_context_owner || has_acquired_main_context.is_some(),
+-        "Async operations only allowed if the thread is owning the MainContext"
+-      );
+-
+-      let user_data: Box<glib::thread_guard::ThreadGuard<P>> =
+-        Box::new(glib::thread_guard::ThreadGuard::new(callback));
+-      unsafe extern "C" fn cookies_trampoline<
+-        P: FnOnce(std::result::Result<Vec<soup::Cookie>, glib::Error>) + 'static,
+-      >(
+-        _source_object: *mut glib::gobject_ffi::GObject,
+-        res: *mut gdk::gio::ffi::GAsyncResult,
+-        user_data: glib::ffi::gpointer,
+-      ) {
+-        let mut error = std::ptr::null_mut();
+-        let ret =
+-          webkit_cookie_manager_get_all_cookies_finish(_source_object as *mut _, res, &mut error);
+-        let result = if error.is_null() {
+-          Ok(FromGlibPtrContainer::from_glib_full(ret))
+-        } else {
+-          Err(glib::translate::from_glib_full(error))
+-        };
+-        let callback: Box<glib::thread_guard::ThreadGuard<P>> = Box::from_raw(user_data as *mut _);
+-        let callback: P = callback.into_inner();
+-        callback(result);
+-      }
+-      let callback = cookies_trampoline::<P>;
+-
+-      unsafe {
+-        webkit_cookie_manager_get_all_cookies(
+-          self.as_ref().to_glib_none().0,
+-          cancellable.map(|p| p.as_ref()).to_glib_none().0,
+-          Some(callback),
+-          Box::into_raw(user_data) as *mut _,
+-        );
+-      }
+-    }
+-  }
+-
+-  impl CookieManageExt for CookieManager {}
+-
+-  extern "C" {
+-    pub fn webkit_cookie_manager_get_all_cookies(
+-      cookie_manager: *mut webkit2gtk_sys::WebKitCookieManager,
+-      cancellable: *mut GCancellable,
+-      callback: GAsyncReadyCallback,
+-      user_data: glib::ffi::gpointer,
+-    );
+-
+-    pub fn webkit_cookie_manager_get_all_cookies_finish(
+-      cookie_manager: *mut WebKitCookieManager,
+-      result: *mut gio::ffi::GAsyncResult,
+-      error: *mut *mut glib::ffi::GError,
+-    ) -> *mut glib::ffi::GList;
+-  }
+-}
+diff --git a/wry/src/webkitgtk/web_context.rs b/wry/src/webkitgtk/web_context.rs
+--- a/wry/src/webkitgtk/web_context.rs
++++ b/wry/src/webkitgtk/web_context.rs
+@@ -155,7 +155,7 @@
+         let mut http_request = Request::builder().uri(uri).method("GET");
+ 
+         // Set request http headers
+-        if let Some(headers) = request.http_headers() {
++        if let Some(mut headers) = request.http_headers() {
+           if let Some(map) = http_request.headers_mut() {
+             headers.foreach(move |k, v| {
+               if let Ok(name) = HeaderName::from_bytes(k.as_bytes()) {
+@@ -208,7 +208,7 @@
+           Ok(req) => req,
+           Err(_) => {
+             request.finish_error(&mut gtk::glib::Error::new(
+-              glib::UriError::Failed,
++              glib::FileError::Failed,
+               "Internal server error: could not create request.",
+             ));
+             return;
+@@ -232,7 +232,7 @@
+                 response.set_content_type(content_type);
+               }
+ 
+-              let headers = MessageHeaders::new(MessageHeadersType::Response);
++              let mut headers = MessageHeaders::new(MessageHeadersType::Response);
+               for (name, value) in http_response.headers().into_iter() {
+                 headers.append(name.as_str(), value.to_str().unwrap_or(""));
+               }
+@@ -267,13 +267,8 @@
+     if let Some(headers) = headers {
+       let req = URIRequest::builder().uri(&uri).build();
+ 
+-      if let Some(ref mut req_headers) = req.http_headers() {
+-        for (header, value) in headers.iter() {
+-          req_headers.append(
+-            header.to_string().as_str(),
+-            value.to_str().unwrap_or_default(),
+-          );
+-        }
++      for (header, value) in headers.iter() {
++        req.append_http_header(header.as_str(), value.to_str().unwrap_or_default());
+       }
+ 
+       webview.load_request(&req);

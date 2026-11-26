@@ -1,0 +1,130 @@
+diff --git a/Cargo.lock b/Cargo.lock
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2329,8 +2329,6 @@
+ [[package]]
+ name = "javascriptcore-rs-sys"
+ version = "1.1.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "af1be78d14ffa4b75b66df31840478fef72b51f8c2465d4ca7c194da9f7a5124"
+ dependencies = [
+  "glib-sys",
+  "gobject-sys",
+@@ -4702,24 +4700,22 @@
+ ]
+ 
+ [[package]]
+-name = "soup3"
+-version = "0.5.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "471f924a40f31251afc77450e781cb26d55c0b650842efafc9c6cbd2f7cc4f9f"
+-dependencies = [
+- "futures-channel",
++name = "soup2"
++version = "0.2.1"
++dependencies = [
++ "bitflags 1.3.2",
+  "gio",
+  "glib",
+  "libc",
+- "soup3-sys",
+-]
+-
+-[[package]]
+-name = "soup3-sys"
+-version = "0.5.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "7ebe8950a680a12f24f15ebe1bf70db7af98ad242d9db43596ad3108aab86c27"
+-dependencies = [
++ "once_cell",
++ "soup2-sys",
++]
++
++[[package]]
++name = "soup2-sys"
++version = "0.2.0"
++dependencies = [
++ "bitflags 1.3.2",
+  "gio-sys",
+  "glib-sys",
+  "gobject-sys",
+@@ -4981,8 +4977,6 @@
+ [[package]]
+ name = "tauri"
+ version = "2.12.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "ed99ee9694a2deb776d91cae48ac7411ddfc89ecae2f9b5041111d8c88f2ace9"
+ dependencies = [
+  "anyhow",
+  "bytes",
+@@ -5347,8 +5341,6 @@
+ [[package]]
+ name = "tauri-runtime"
+ version = "2.12.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "c2a57a2a9b8c8b7fc00d35b510fe808ded7f9f1b44fc1cdda6aee38632ea5413"
+ dependencies = [
+  "cookie",
+  "dpi",
+@@ -5372,8 +5364,6 @@
+ [[package]]
+ name = "tauri-runtime-wry"
+ version = "2.12.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "7f9e7e0c9f80a5130773cfabb6df4dc924518fb1b2c923726966804634b57d22"
+ dependencies = [
+  "gtk",
+  "http",
+@@ -6307,8 +6297,6 @@
+ [[package]]
+ name = "webkit2gtk"
+ version = "2.0.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "a1027150013530fb2eaf806408df88461ae4815a45c541c8975e61d6f2fc4793"
+ dependencies = [
+  "bitflags 1.3.2",
+  "cairo-rs",
+@@ -6324,15 +6312,13 @@
+  "javascriptcore-rs",
+  "libc",
+  "once_cell",
+- "soup3",
++ "soup2",
+  "webkit2gtk-sys",
+ ]
+ 
+ [[package]]
+ name = "webkit2gtk-sys"
+ version = "2.0.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "916a5f65c2ef0dfe12fff695960a2ec3d4565359fdbb2e9943c974e06c734ea5"
+ dependencies = [
+  "bitflags 1.3.2",
+  "cairo-sys-rs",
+@@ -6344,7 +6330,7 @@
+  "javascriptcore-rs-sys",
+  "libc",
+  "pkg-config",
+- "soup3-sys",
++ "soup2-sys",
+  "system-deps",
+ ]
+ 
+@@ -6949,8 +6935,6 @@
+ [[package]]
+ name = "wry"
+ version = "0.57.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "a819957a01b3119af85e638a38d242af76dbc87d130dca67bfd0441072e21ff0"
+ dependencies = [
+  "base64 0.22.1",
+  "block2 0.6.1",
+@@ -6977,7 +6961,7 @@
+  "percent-encoding",
+  "raw-window-handle",
+  "sha2",
+- "soup3",
++ "soup2",
+  "tao-macros",
+  "thiserror 2.0.16",
+  "url",
