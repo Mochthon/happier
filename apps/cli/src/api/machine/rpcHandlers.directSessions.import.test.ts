@@ -18,8 +18,13 @@ import { registerActionOperationRpcHandlers } from '@/daemon/actionOperations/ac
 const mockIo = vi.hoisted(() => vi.fn());
 vi.mock('socket.io-client', () => ({ io: mockIo }));
 const readCredentials = vi.hoisted(() => vi.fn<() => Promise<Credentials | null>>());
+const accountSettings = vi.hoisted(() => vi.fn());
 vi.mock('@/persistence', async (original) => ({
   ...await original<typeof import('@/persistence')>(), readCredentials,
+}));
+vi.mock('@/settings/accountSettings/bootstrapAccountSettingsContext', async (original) => ({
+  ...await original<typeof import('@/settings/accountSettings/bootstrapAccountSettingsContext')>(),
+  bootstrapAccountSettingsContext: accountSettings,
 }));
 import { registerMachineDirectSessionsRpcHandlers } from './rpcHandlers.directSessions';
 
@@ -90,6 +95,97 @@ describe('direct-session import operation', () => {
   async function cancel() {
     return handlers.get(ACTION_OPERATION_RPC_METHODS_V1.cancel)!({ operationId: operation.operationId });
   }
+
+  it('imports a native transcript straight into Happier storage and reuses the completed session', async () => {
+    const createdMetadata: Record<string, unknown>[] = [];
+    const writes: unknown[] = [];
+    const getOrCreate = await import('@/session/transport/http/sessionsHttp');
+    vi.spyOn(getOrCreate, 'fetchSessionsPage').mockImplementation(async () => ({
+      sessions: createdMetadata.length ? [session] : [], nextCursor: null, hasNext: false,
+    }));
+    vi.spyOn(getOrCreate, 'getOrCreateSessionByTag').mockImplementation(async ({ metadata }) => {
+      createdMetadata.push(metadata);
+      session.metadata = JSON.stringify(metadata);
+      return { session, created: true };
+    });
+    vi.spyOn(getOrCreate, 'commitSessionStoredMessage').mockImplementation(async ({ content }) => {
+      writes.push(content);
+      return { didWrite: true, messageId: 'message', seq: writes.length, createdAt: 1 };
+    });
+    for (const requestId of ['import-1', 'import-2']) {
+      const result = await handlers.get(RPC_METHODS.DAEMON_PROVIDER_SESSION_IMPORT_START)!({
+        machineId: 'm1', requestId, providerId: 'claude', remoteSessionId: 'native', directoryHint: root,
+        source: { kind: 'claudeConfig', configDir: root, projectId: 'project' },
+      });
+      operation = ActionOperationSnapshotV1Schema.parse((result as { operation: unknown }).operation);
+      await waitFor(async () => expect(await get()).toMatchObject({
+        kind: 'found', operation: { state: 'succeeded', result: { sessionId: 's1' } },
+      }));
+    }
+    expect(createdMetadata).toHaveLength(1);
+    expect(createdMetadata[0]).not.toHaveProperty('directSessionV1');
+    expect(writes).toHaveLength(2);
+    expect(JSON.parse(session.metadata)).toHaveProperty('externalHistoryImportV1');
+    expect(JSON.parse(session.metadata)).not.toHaveProperty('externalHistoryImportPendingV1');
+    expect(spawnSession).not.toHaveBeenCalled();
+  });
+
+  it('lists a configured ACP session and commits its replay to Happier storage using the original backend identity', async () => {
+    const script = join(root, 'fake-provider.mjs');
+    await writeFile(script, `
+import { createInterface } from 'node:readline';
+const reply = (message) => process.stdout.write(JSON.stringify({jsonrpc: '2.0', ...message}) + '\\n');
+for await (const line of createInterface({ input: process.stdin })) {
+  const { id, method, params } = JSON.parse(line);
+  if (method === 'initialize') {
+    reply({ id, result: { protocolVersion: 1, authMethods: [], agentCapabilities: { loadSession: true, sessionCapabilities: { list: {}, close: {} } } } });
+  } else if (method === 'session/list') {
+    reply({ id, result: { sessions: [{ sessionId: 'original', cwd: ${JSON.stringify(root)}, title: 'Original session' }] } });
+  } else if (method === 'session/load' && params.sessionId === 'original' && params.cwd === ${JSON.stringify(root)}) {
+    for (const [sessionUpdate, text] of [['user_message_chunk', 'Question'], ['agent_message_chunk', 'Answer']]) {
+      reply({ method: 'session/update', params: { sessionId: 'original', update: { sessionUpdate, content: { type: 'text', text } } } });
+    }
+    reply({ id, result: {} });
+  } else if (id !== undefined) {
+    reply({ id, error: { code: -32601, message: 'Unexpected request' } });
+  }
+}
+`);
+    accountSettings.mockResolvedValue({ settings: { acpCatalogSettingsV1: { v: 2, backends: [{
+      id: 'traex', name: 'traex', title: 'TraeX', command: process.execPath, args: [script],
+      capabilities: { supportsLoadSession: true }, createdAt: 1, updatedAt: 1,
+    }] } } });
+    const sessionsHttp = await import('@/session/transport/http/sessionsHttp');
+    const create = vi.spyOn(sessionsHttp, 'getOrCreateSessionByTag').mockImplementation(async ({ metadata }) => {
+      if (session.metadataVersion === 1) session.metadata = JSON.stringify(metadata);
+      return { session, created: session.metadataVersion === 1 };
+    });
+    const write = vi.spyOn(sessionsHttp, 'commitSessionStoredMessage').mockResolvedValue({
+      didWrite: true, messageId: 'message', seq: 1, createdAt: 1,
+    });
+    const scope = { machineId: 'm1', providerId: 'customAcp', source: { kind: 'acpSessionList', configuredBackendId: 'traex' } };
+    const listed = await handlers.get(RPC_METHODS.DAEMON_PROVIDER_SESSION_ACP_CANDIDATES_LIST)!(scope);
+    expect(listed).toMatchObject({ ok: true, candidates: [{ remoteSessionId: 'original', title: 'Original session', details: { path: root } }] });
+
+    const started = await handlers.get(RPC_METHODS.DAEMON_PROVIDER_SESSION_IMPORT_START)!({
+      ...scope, requestId: 'acp-import', remoteSessionId: 'original', directoryHint: root,
+    });
+    operation = ActionOperationSnapshotV1Schema.parse((started as { operation: unknown }).operation);
+    await waitFor(async () => expect(await get()).toMatchObject({
+      kind: 'found', operation: { state: 'succeeded', result: { sessionId: 's1' } },
+    }));
+    expect(create).toHaveBeenCalledOnce();
+    expect(write.mock.calls.map(([call]) => [call.messageRole, call.content])).toMatchObject([
+      ['user', { t: 'plain', v: { content: { type: 'text', text: 'Question' } } }],
+      ['agent', { t: 'plain', v: { content: { type: 'acp', provider: 'acp:traex', data: { type: 'message', message: 'Answer' } } } }],
+    ]);
+    expect(JSON.parse(session.metadata)).toMatchObject({
+      flavor: 'acp:traex', customAcpSessionId: 'original',
+      externalHistoryImportV1: { providerId: 'customAcp', backendId: 'traex', remoteSessionId: 'original' },
+    });
+    expect(JSON.parse(session.metadata)).not.toHaveProperty('directSessionV1');
+    expect(spawnSession).not.toHaveBeenCalled();
+  }, 15_000);
 
   it('keeps malformed-request errors distinct from takeover conflicts', async () => {
     for (const method of [RPC_METHODS.DAEMON_DIRECT_SESSION_TAKEOVER_PERSIST, RPC_METHODS.DAEMON_DIRECT_SESSION_TAKEOVER_PERSIST_START]) {

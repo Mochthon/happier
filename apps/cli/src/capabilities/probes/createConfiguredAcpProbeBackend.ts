@@ -1,7 +1,6 @@
 import type { BackendTargetRefV1 } from '@happier-dev/protocol';
 
-import type { AgentBackend } from '@/agent/core';
-import type { AcpPermissionHandler } from '@/agent/acp/AcpBackend';
+import type { AcpBackend, AcpPermissionHandler } from '@/agent/acp/AcpBackend';
 import { createConfiguredAcpBackend } from '@/agent/acp/catalog/configured/createConfiguredAcpBackend';
 import { materializeConfiguredAcpEnvironment } from '@/agent/acp/catalog/configured/materializeConfiguredAcpEnvironment';
 import { resolveConfiguredAcpBackendFromAccountSettings } from '@/agent/acp/catalog/configured/resolveConfiguredAcpBackendFromAccountSettings';
@@ -15,7 +14,7 @@ export async function createConfiguredAcpProbeBackend(params: Readonly<{
   accountSettings?: Readonly<Record<string, unknown>> | null;
   credentials?: Credentials | null;
   processEnv?: NodeJS.ProcessEnv;
-}>): Promise<AgentBackend | null> {
+}>): Promise<AcpBackend | null> {
   if (params.agentId !== 'customAcp') return null;
   if (params.backendTarget?.kind !== 'configuredAcpBackend') return null;
   if (!params.accountSettings || !params.credentials) return null;

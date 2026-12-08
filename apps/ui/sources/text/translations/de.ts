@@ -6362,6 +6362,8 @@ export const de: TranslationStructure = {
     directSessions: {
         browseTitle: 'Provider-Sessions durchsuchen',
         browseOpenExisting: 'Provider-Sessions durchsuchen',
+        browseImportSession: "Sitzung importieren",
+        browseImportRequiresDaemonUpgrade: "Aktualisiere den Happier-Daemon auf diesem Rechner, um Anbieter-Sitzungen zu importieren.",
         browseActionSubtitle: 'Wähl Rechner, Provider und Session, um sie hier zu öffnen.',
         browseFiltersTitle: 'Quelle wählen',
         browseMachines: 'Rechner',

@@ -109,6 +109,7 @@ export async function loadLinkedDirectSession(params: Readonly<{
   credentials: Credentials;
   sessionId: string;
   machineId?: string;
+  includePendingImport?: boolean;
 }>): Promise<
   | Readonly<{ ok: true; session: LoadedLinkedDirectSession }>
   | Readonly<{ ok: false; errorCode: 'invalid_request' | 'provider_unavailable'; error: string }>
@@ -123,7 +124,9 @@ export async function loadLinkedDirectSession(params: Readonly<{
     return { ok: false, errorCode: 'provider_unavailable', error: 'session_metadata_unavailable' };
   }
 
-  const parsed = DirectSessionMetadataSchema.safeParse(metadata);
+  const parsed = DirectSessionMetadataSchema.safeParse(params.includePendingImport && !metadata.directSessionV1
+    ? { ...metadata, directSessionV1: metadata.externalHistoryImportPendingV1 }
+    : metadata);
   if (!parsed.success) {
     return { ok: false, errorCode: 'invalid_request', error: 'session_is_not_direct' };
   }

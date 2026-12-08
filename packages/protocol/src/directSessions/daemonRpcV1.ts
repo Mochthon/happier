@@ -67,14 +67,15 @@ const DirectSessionsPiAgentDirSourceSchema = lazySchema(() => z
   .passthrough());
 
 /**
- * Generic source for agents whose ACP server advertises `session/list`. It carries no provider
- * identity and no filesystem location: candidates are produced by the agent itself over ACP and are
- * resume-only. `cwd` is the optional ACP working-directory filter and must be absolute.
+ * Source for candidates produced by an ACP agent over `session/list`. Built-in agents use the
+ * optional absolute `cwd` filter for resume-only browsing. The configured-backend import RPCs
+ * instead use `configuredBackendId` to look up the backend in the daemon's account settings.
  */
 const DirectSessionsAcpSessionListSourceSchema = lazySchema(() => z
   .object({
     kind: z.literal('acpSessionList'),
     cwd: z.string().min(1).max(10_000).nullish(),
+    configuredBackendId: z.string().min(1).max(200).optional(),
   })
   .passthrough());
 
@@ -118,6 +119,12 @@ export const DirectSessionsCandidatesListRequestSchema = lazySchema(() => z
   })
   .passthrough());
 export type DirectSessionsCandidatesListRequest = z.infer<typeof DirectSessionsCandidatesListRequestSchema>;
+
+export const ConfiguredAcpSessionCandidatesListRequestSchema = lazySchema(() => DirectSessionsCandidatesListRequestSchema.extend({
+  providerId: z.literal('customAcp'),
+  source: DirectSessionsAcpSessionListSourceSchema.extend({ configuredBackendId: z.string().min(1).max(200) }),
+}));
+export type ConfiguredAcpSessionCandidatesListRequest = z.infer<typeof ConfiguredAcpSessionCandidatesListRequestSchema>;
 
 export const DirectSessionsCandidatesListResponseSchema = lazySchema(() => z.union([
   z
@@ -177,6 +184,13 @@ export const DirectSessionLinkEnsureRequestSchema = lazySchema(() => z
   .passthrough());
 export type DirectSessionLinkEnsureRequest = z.infer<typeof DirectSessionLinkEnsureRequestSchema>;
 
+export const PROVIDER_SESSION_IMPORT_ACTION_ID = 'providerSession.import';
+export const ProviderSessionImportRequestSchema = lazySchema(() => DirectSessionLinkEnsureRequestSchema.strip().extend({
+  providerId: z.union([DirectSessionsProviderIdSchema, z.literal('customAcp')]),
+  requestId: z.string().min(1).max(200),
+}));
+export type ProviderSessionImportRequest = z.infer<typeof ProviderSessionImportRequestSchema>;
+
 
 export const DirectSessionLinkEnsureResponseSchema = lazySchema(() => z.union([
   z
@@ -195,6 +209,16 @@ export const DirectSessionLinkEnsureResponseSchema = lazySchema(() => z.union([
     .passthrough(),
 ]));
 export type DirectSessionLinkEnsureResponse = z.infer<typeof DirectSessionLinkEnsureResponseSchema>;
+
+export const ProviderSessionImportStartResponseSchema = lazySchema(() => z.union([
+  z.object({ ok: z.literal(true), operation: ActionOperationSnapshotV1Schema }),
+  z.object({
+    ok: z.literal(false),
+    errorCode: z.enum(['invalid_request', 'machine_offline', 'provider_unavailable', 'internal_error']),
+    error: z.string().min(1),
+  }),
+]));
+export type ProviderSessionImportStartResponse = z.infer<typeof ProviderSessionImportStartResponseSchema>;
 
 export const DirectSessionActivityV1Schema = lazySchema(() => z.enum(['running', 'active_recently', 'idle', 'unknown']));
 export type DirectSessionActivityV1 = z.infer<typeof DirectSessionActivityV1Schema>;

@@ -6842,6 +6842,8 @@ export const pt: TranslationStructure = {
   directSessions: {
     browseTitle: "Navegar pelas sessões do provedor",
     browseOpenExisting: "Navegar pelas sessões do provedor",
+    browseImportSession: "Importar sessão",
+    browseImportRequiresDaemonUpgrade: "Atualize o daemon do Happier nesta máquina para importar sessões do provedor.",
     browseActionSubtitle: "Escolha uma máquina, um provedor e uma sessão para abri-la aqui.",
     browseFiltersTitle: "Selecionar origem",
     browseMachines: "Máquinas",

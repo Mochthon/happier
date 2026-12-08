@@ -6363,6 +6363,8 @@ deps: {
     directSessions: {
         browseTitle: "Explora sessions del proveïdor",
         browseOpenExisting: "Explora sessions del proveïdor",
+        browseImportSession: "Importa una sessió",
+        browseImportRequiresDaemonUpgrade: "Actualitza el dimoni de Happier en aquesta màquina per importar sessions del proveïdor.",
         browseActionSubtitle: "Tria una màquina, un proveïdor i una sessió per obrir-la aquí.",
         browseFiltersTitle: "Selecciona la font",
         browseMachines: "Màquines",

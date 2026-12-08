@@ -33,6 +33,7 @@ export const SessionsListStorageChrome = React.memo((props: SessionsListStorageC
     const { theme } = useUnistyles();
     const styles = stylesheet;
     const showDirectBrowseAction = props.directSessionsEnabled && props.storageKind === 'direct';
+    const showImportAction = props.storageKind === 'persisted';
 
     return (
         <>
@@ -42,19 +43,19 @@ export const SessionsListStorageChrome = React.memo((props: SessionsListStorageC
                     onSelectTab={props.onSelectStorageKind}
                 />
             ) : null}
-            {showDirectBrowseAction ? (
+            {showDirectBrowseAction || showImportAction ? (
                 <ItemGroup
                     style={styles.browseActionContainer}
                     containerStyle={styles.browseActionGroupSurface}
                     constrainToContentWidth={false}
                 >
                     <Item
-                        testID="direct-sessions-browse-button"
-                        title={t('directSessions.browseOpenExisting')}
-                        subtitle={t('directSessions.browseActionSubtitle')}
-                        icon={<Icon name="folder-open" size={20} color={theme.colors.text.secondary} />}
+                        testID={showImportAction ? 'sessions-import-button' : 'direct-sessions-browse-button'}
+                        title={t(showImportAction ? 'directSessions.browseImportSession' : 'directSessions.browseOpenExisting')}
+                        subtitle={showImportAction ? undefined : t('directSessions.browseActionSubtitle')}
+                        icon={<Icon name={showImportAction ? 'download' : 'folder-open'} size={20} color={theme.colors.text.secondary} />}
                         onPress={() => {
-                            router.push('/direct/browse');
+                            router.push(showImportAction ? '/direct/browse?interaction=import' : '/direct/browse');
                         }}
                     />
                 </ItemGroup>

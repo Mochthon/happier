@@ -84,7 +84,7 @@ async function loadAllDirectTranscriptItems(params: Readonly<{
   });
 }
 
-function buildStoredMessageContent(params: Readonly<{
+export function buildImportedMessageContent(params: Readonly<{
   rawSession: RawSessionRecord;
   credentials: Credentials;
   raw: Record<string, unknown>;
@@ -129,7 +129,7 @@ export async function importDirectSessionTranscript(params: Readonly<{
       workingDirectory,
     });
     params.signal?.throwIfAborted();
-    const content = buildStoredMessageContent({
+    const content = buildImportedMessageContent({
       rawSession: params.linked.rawSession,
       credentials: params.credentials,
       raw,

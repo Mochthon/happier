@@ -63,7 +63,7 @@ function mergeDirectBrowseCandidates(
 export function useDirectBrowseCandidates(params: Readonly<{
     machineId: string | null;
     serverId?: string | null;
-    providerId: DirectSessionsProviderId | null;
+    providerId: DirectSessionsProviderId | 'customAcp' | null;
     source: DirectSessionsSource | null;
     searchTerm?: string;
 }>) {
@@ -81,6 +81,8 @@ export function useDirectBrowseCandidates(params: Readonly<{
 
     const loadCandidates = React.useCallback(async (opts?: Readonly<{ cursor?: string | null; append?: boolean }>) => {
         if (!machineId || !providerId || !source) return;
+        const configuredBackendId = source.kind === 'acpSessionList' ? source.configuredBackendId : undefined;
+        if (providerId === 'customAcp' && !configuredBackendId) return;
 
         const append = opts?.append === true;
         if (!append) {
@@ -97,27 +99,29 @@ export function useDirectBrowseCandidates(params: Readonly<{
         }
 
         const normalizedSearchTerm = typeof searchTerm === 'string' ? searchTerm.trim() : '';
-        const shouldStartWithFastSearch = !append && !opts?.cursor && normalizedSearchTerm.length > 0;
+        const shouldStartWithFastSearch = providerId !== 'customAcp' && !append && !opts?.cursor && normalizedSearchTerm.length > 0;
         const requestCandidates = async (searchMode?: 'fast' | 'full') => {
             const request = {
                 machineId,
-                providerId,
-                source,
                 limit: CANDIDATES_PAGE_LIMIT,
                 ...(opts?.cursor ? { cursor: opts.cursor } : {}),
                 ...(normalizedSearchTerm.length > 0 ? { searchTerm: normalizedSearchTerm } : {}),
                 ...(searchMode ? { searchMode } : {}),
             };
+            const input = providerId === 'customAcp'
+                ? { ...request, providerId, source: { kind: 'acpSessionList' as const, configuredBackendId: configuredBackendId! } }
+                : { ...request, providerId, source };
             return serverId
-                ? machineDirectSessionsCandidatesList(request, { serverId })
-                : machineDirectSessionsCandidatesList(request);
+                ? machineDirectSessionsCandidatesList(input, { serverId })
+                : machineDirectSessionsCandidatesList(input);
         };
         const applyResult = (result: Awaited<ReturnType<typeof machineDirectSessionsCandidatesList>>, mode: CandidateApplyMode): boolean => {
             if (!result.ok) {
                 if (mode === 'merge') {
                     return false;
                 }
-                setError(result.error);
+                setError(result.error === 'provider_session_import_requires_daemon_upgrade'
+                    ? t('directSessions.browseImportRequiresDaemonUpgrade') : result.error);
                 if (!append) {
                     setCandidates([]);
                     setNextCursor(null);

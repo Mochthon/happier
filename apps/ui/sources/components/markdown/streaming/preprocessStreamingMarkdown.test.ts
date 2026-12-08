@@ -4,6 +4,16 @@ import { preprocessStreamingMarkdown } from './preprocessStreamingMarkdown';
 import { STREAMING_INCOMPLETE_LINK_HREF } from './streamingMarkdownRepairConfig';
 
 describe('preprocessStreamingMarkdown', () => {
+    it.each([
+        ['v1~v2~v3', 'v1\\~v2\\~v3'],
+        ['版本~数字', '版本\\~数字'],
+        ['𐐀~𐐁', '𐐀\\~𐐁'],
+        ['a\\~b', 'a\\~b'],
+        ['~~unfinished', '~~unfinished~~'],
+    ])('preserves tilde handling for %s', (markdown, expected) => {
+        expect(preprocessStreamingMarkdown(markdown)).toBe(expected);
+    });
+
     it('completes incomplete display math blocks while streaming', () => {
         const markdown = [
             'Formula:',

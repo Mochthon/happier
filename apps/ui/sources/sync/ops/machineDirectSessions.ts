@@ -1,6 +1,9 @@
 import {
     DirectSessionLinkEnsureRequestSchema,
     DirectSessionLinkEnsureResponseSchema,
+    ProviderSessionImportRequestSchema,
+    ProviderSessionImportStartResponseSchema,
+    ConfiguredAcpSessionCandidatesListRequestSchema,
     DirectSessionCandidateDeleteRequestSchema,
     DirectSessionCandidateDeleteResponseSchema,
     DirectSessionStatusGetRequestSchema,
@@ -19,6 +22,9 @@ import {
     DirectTranscriptReadAfterResponseSchema,
     type DirectSessionLinkEnsureRequest,
     type DirectSessionLinkEnsureResponse,
+    type ProviderSessionImportRequest,
+    type ProviderSessionImportStartResponse,
+    type ConfiguredAcpSessionCandidatesListRequest,
     type DirectSessionCandidateDeleteRequest,
     type DirectSessionCandidateDeleteResponse,
     type DirectSessionStatusGetRequest,
@@ -80,9 +86,24 @@ async function callDirectSessionMachineRpc<Request, Response>(params: Readonly<{
 }
 
 export async function machineDirectSessionsCandidatesList(
-    input: DirectSessionsCandidatesListRequest,
+    input: DirectSessionsCandidatesListRequest | ConfiguredAcpSessionCandidatesListRequest,
     opts?: MachineDirectSessionsOpts,
 ): Promise<DirectSessionsCandidatesListResponse> {
+    if (input.providerId === 'customAcp') {
+        try {
+            return await callDirectSessionMachineRpc({
+                machineId: input.machineId,
+                method: RPC_METHODS.DAEMON_PROVIDER_SESSION_ACP_CANDIDATES_LIST,
+                input,
+                requestSchema: ConfiguredAcpSessionCandidatesListRequestSchema,
+                responseSchema: DirectSessionsCandidatesListResponseSchema,
+                opts,
+            });
+        } catch (error) {
+            if (!isRpcMethodNotAvailableError(error) && !isRpcMethodNotFoundError(error)) throw error;
+            return { ok: false, errorCode: 'provider_unavailable', error: 'provider_session_import_requires_daemon_upgrade' };
+        }
+    }
     if (input.source.kind === 'acpSessionList') {
         try {
             await callDirectSessionMachineRpc({
@@ -140,6 +161,25 @@ export async function machineDirectSessionLinkEnsure(
         responseSchema: DirectSessionLinkEnsureResponseSchema,
         opts,
     });
+}
+
+export async function machineProviderSessionImportStart(
+    input: ProviderSessionImportRequest,
+    opts?: MachineDirectSessionsOpts,
+): Promise<ProviderSessionImportStartResponse> {
+    try {
+        return await callDirectSessionMachineRpc({
+            machineId: input.machineId,
+            method: RPC_METHODS.DAEMON_PROVIDER_SESSION_IMPORT_START,
+            input,
+            requestSchema: ProviderSessionImportRequestSchema,
+            responseSchema: ProviderSessionImportStartResponseSchema,
+            opts,
+        });
+    } catch (error) {
+        if (!isRpcMethodNotAvailableError(error) && !isRpcMethodNotFoundError(error)) throw error;
+        return { ok: false, errorCode: 'provider_unavailable', error: 'provider_session_import_requires_daemon_upgrade' };
+    }
 }
 
 export async function machineDirectSessionStatusGet(

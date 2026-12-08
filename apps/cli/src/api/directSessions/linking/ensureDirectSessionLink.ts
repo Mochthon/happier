@@ -699,6 +699,7 @@ export async function ensureDirectSessionLink(params: Readonly<{
   nowMs?: () => number;
   sourceCreatedAtMs?: number;
   sourceUpdatedAtMs?: number;
+  forPersistedImport?: boolean;
 }>): Promise<{ sessionId: string; created: boolean; tag: string }> {
   const nowMs = params.nowMs ?? (() => Date.now());
 
@@ -764,7 +765,7 @@ export async function ensureDirectSessionLink(params: Readonly<{
       credentials: params.credentials,
       sessionId: existingSession.sessionId,
       ...(source.kind !== 'opencodeServer' ? { repositoryMachineId: params.machineId } : {}),
-      ...(isImportedPersistedSession
+      ...(isImportedPersistedSession || params.forPersistedImport
         ? {}
         : {
           directSessionIdentity: {
@@ -797,6 +798,10 @@ export async function ensureDirectSessionLink(params: Readonly<{
     directoryHint: params.directoryHint,
     nowMs: nowMs(),
   });
+  if (params.forPersistedImport) {
+    metadata.externalHistoryImportPendingV1 = metadata.directSessionV1;
+    delete metadata.directSessionV1;
+  }
   if (source.kind !== 'opencodeServer') await enrichSessionMetadataWithRepository(metadata);
 
   const { session } = await getOrCreateSessionByTag({

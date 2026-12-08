@@ -6349,6 +6349,8 @@ export const fr: TranslationStructure = {
     directSessions: {
         browseTitle: 'Parcourir les sessions provider',
         browseOpenExisting: 'Parcourir les sessions provider',
+        browseImportSession: "Importer une session",
+        browseImportRequiresDaemonUpgrade: "Mettez à jour le démon Happier sur cette machine pour importer les sessions du fournisseur.",
         browseActionSubtitle: 'Choisis une machine, un provider et une session pour l’ouvrir ici.',
         browseFiltersTitle: 'Sélectionner la source',
         browseMachines: 'Machines',

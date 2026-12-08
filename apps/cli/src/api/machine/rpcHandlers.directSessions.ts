@@ -10,6 +10,9 @@ import {
   DirectSessionStatusGetRequestSchema,
   DirectSessionTakeoverPersistRequestSchema,
   DirectSessionTakeoverRequestSchema,
+  PROVIDER_SESSION_IMPORT_ACTION_ID,
+  ProviderSessionImportRequestSchema,
+  ConfiguredAcpSessionCandidatesListRequestSchema,
   DirectSessionsAcpSessionListCapabilityRequestSchema,
   DirectSessionsCandidatesListRequestSchema,
   DirectTranscriptPageRequestSchema,
@@ -34,11 +37,13 @@ import { readCredentials } from '@/persistence';
 import { listSessionMarkers } from '@/daemon/sessionRegistry';
 import { getDirectSessionProviderOps } from '@/backends/catalog';
 import { DirectSessionsProviderUnavailableError } from '@/backends/directSessions/providerOps';
+import { listAcpSessionCandidates } from '@/backends/directSessions/acpSessionListProviderOps';
 
 import type { ActionOperationRunner } from '@/daemon/actionOperations/actionOperationRunner';
 import type { ActionOperationAccessScope } from '@/daemon/actionOperations/actionOperationTypes';
 
 import { importDirectSessionTranscript } from '@/api/directSessions/import/importDirectSessionTranscript';
+import { importConfiguredAcpSession, resolveConfiguredAcpSessionHistory } from '@/api/directSessions/import/importConfiguredAcpSession';
 import { createManagedDirectSessionFollowLease } from '@/api/directSessions/backgroundFollow/createManagedDirectSessionFollowLease';
 import { updateSessionMetadataWithDirectSessionFollowPolicy } from '@/api/directSessions/backgroundFollow/directSessionBackgroundFollowMetadata';
 import { createDirectSessionFollowLeaseManager } from '@/api/directSessions/leases/createDirectSessionFollowLeaseManager';
@@ -49,6 +54,7 @@ import { loadLinkedDirectSession } from '@/api/directSessions/takeover/loadLinke
 import { resolveDirectTakeoverSpawnOptions } from '@/api/directSessions/takeover/resolveDirectTakeoverSpawnOptions';
 import { updateSessionMetadataWithRetry } from '@/session/metadata/updateSessionMetadataWithRetry';
 import { fetchSessionById } from '@/session/transport/http/sessionsHttp';
+import { tryDecryptSessionMetadata } from '@/session/transport/encryption/sessionEncryptionContext';
 import { logger } from '@/utils/logger';
 
 import type { RpcHandlerRegistrar } from '../rpc/types';
@@ -324,9 +330,29 @@ export function registerMachineDirectSessionsRpcHandlers(params: Readonly<{
     } satisfies DirectSessionsAcpSessionListCapabilityResponse;
   });
 
+  rpcHandlerManager.registerHandler(RPC_METHODS.DAEMON_PROVIDER_SESSION_ACP_CANDIDATES_LIST, async (raw: unknown) => {
+    const parsed = ConfiguredAcpSessionCandidatesListRequestSchema.safeParse(raw);
+    if (!parsed.success) return err('invalid_request') satisfies DirectSessionsCandidatesListResponse;
+    const { machineId, source, cursor, searchTerm } = parsed.data;
+    if (source.cwd || (await params.actionOperations?.getScope())?.machineId !== machineId) {
+      return err('invalid_request', 'provider/source mismatch');
+    }
+    const credentials = await readCredentials().catch(() => null);
+    if (!credentials) return err('provider_unavailable', 'not_authenticated');
+    try {
+      const configured = await resolveConfiguredAcpSessionHistory(credentials, source.configuredBackendId);
+      const backend = await configured.createBackend(process.cwd());
+      const page = await listAcpSessionCandidates({ backend, cwd: null, cursor, searchTerm, allowDelete: false });
+      return { ok: true, ...page } satisfies DirectSessionsCandidatesListResponse;
+    } catch (error) {
+      return errFromProviderFailure(error) satisfies DirectSessionsCandidatesListResponse;
+    }
+  });
+
   rpcHandlerManager.registerHandler(RPC_METHODS.DAEMON_DIRECT_SESSIONS_CANDIDATES_LIST, async (raw: unknown) => {
     const parsed = DirectSessionsCandidatesListRequestSchema.safeParse(raw);
     if (!parsed.success) return err('invalid_request') satisfies DirectSessionsCandidatesListResponse;
+    const { providerId, cursor, searchTerm, searchMode } = parsed.data;
     const validatedSource = validateDirectMachineSource({
       providerId: parsed.data.providerId,
       source: parsed.data.source,
@@ -335,7 +361,6 @@ export function registerMachineDirectSessionsRpcHandlers(params: Readonly<{
     if (!validatedSource.ok) {
       return err('invalid_request', validatedSource.error) satisfies DirectSessionsCandidatesListResponse;
     }
-    const { providerId, cursor, searchTerm, searchMode } = parsed.data;
     const source = validatedSource.source;
 
     const limit = parsed.data.limit ?? resolveDefaultCandidatesLimit();
@@ -644,6 +669,33 @@ export function registerMachineDirectSessionsRpcHandlers(params: Readonly<{
     const result = await params.spawnSession!(prepared.spawnOptions);
     return result.type === 'success' ? { ok: true } : err('internal_error', result.type === 'error' ? result.errorMessage : 'directory_approval_required');
   };
+
+  const markDirectSessionImported = async (options: Readonly<{
+    linked: Extract<Awaited<ReturnType<typeof loadLinkedDirectSession>>, { ok: true }>['session'];
+    credentials: NonNullable<Awaited<ReturnType<typeof readCredentials>>>;
+    sessionId: string;
+    directory: string | null;
+  }>) => {
+    const { linked, credentials, sessionId, directory } = options;
+    await updateSessionMetadataWithRetry({
+      token: credentials.token, credentials, sessionId, rawSession: linked.rawSession,
+      updater: (current) => {
+        const next: Record<string, unknown> = { ...current };
+        delete next.directSessionV1;
+        delete next.externalHistoryImportPendingV1;
+        if (directory && (typeof next.path !== 'string' || !next.path.trim())) next.path = directory;
+        next.externalHistoryImportV1 = {
+          v: 1,
+          providerId: linked.providerId,
+          remoteSessionId: linked.remoteSessionId,
+          importedAtMs: Date.now(),
+          source: linked.source,
+        };
+        return next;
+      },
+    });
+  };
+
   const executePersistedTakeover = async (request: DirectSessionTakeoverPersistRequest, control: DirectSessionImportControl): Promise<DirectSessionTakeoverPersistResponse> => {
     const prepared = await prepareTakeover(request, 'persisted', control);
     if (!prepared.ok) return prepared;
@@ -679,27 +731,7 @@ export function registerMachineDirectSessionsRpcHandlers(params: Readonly<{
     }
 
     control.update({ phase: 'converting' });
-    await updateSessionMetadataWithRetry({
-      token: credentials.token,
-      credentials,
-      sessionId: request.sessionId,
-      rawSession: linked.rawSession,
-      updater: (current) => {
-        const next: Record<string, unknown> = { ...current };
-        delete next.directSessionV1;
-        if (typeof next.path !== 'string' || !next.path.trim()) {
-          next.path = directSpawnOptions.directory;
-        }
-        next.externalHistoryImportV1 = {
-          v: 1,
-          providerId: linked.providerId,
-          remoteSessionId: linked.remoteSessionId,
-          importedAtMs: Date.now(),
-          source: linked.source,
-        };
-        return next;
-      },
-    });
+    await markDirectSessionImported({ linked, credentials, sessionId: request.sessionId, directory: directSpawnOptions.directory });
 
     return { ok: true, converted: true } satisfies DirectSessionTakeoverPersistResponse;
   };
@@ -761,5 +793,88 @@ export function registerMachineDirectSessionsRpcHandlers(params: Readonly<{
   rpcHandlerManager.registerHandler(RPC_METHODS.DAEMON_DIRECT_SESSION_TAKEOVER_PERSIST_START, async (raw: unknown) => {
     const admission = await startTakeover(raw, 'persisted');
     return admission.ok ? { ok: true, operation: admission.started.operation } : admission;
+  });
+
+  rpcHandlerManager.registerHandler(RPC_METHODS.DAEMON_PROVIDER_SESSION_IMPORT_START, async (raw: unknown) => {
+    const parsed = ProviderSessionImportRequestSchema.safeParse(raw);
+    if (!parsed.success) return err('invalid_request');
+    const request = parsed.data;
+    const runtime = params.actionOperations;
+    if (!runtime) return err('provider_unavailable', 'action_operations_unavailable');
+    const scope = await runtime.getScope();
+    if (scope.machineId !== request.machineId) return err('invalid_request', 'direct_session_machine_mismatch');
+    const credentials = await readCredentials().catch(() => null);
+    if (!credentials) return err('provider_unavailable', 'not_authenticated');
+
+    const backendId = request.source.kind === 'acpSessionList' ? request.source.configuredBackendId : undefined;
+    let sessionId: string | undefined;
+    if (request.source.kind === 'acpSessionList') {
+      if (!backendId || request.providerId !== 'customAcp' || request.source.cwd) return err('invalid_request', 'provider/source mismatch');
+    } else {
+      if (request.providerId === 'customAcp') return err('invalid_request', 'provider/source mismatch');
+      const validated = validateDirectMachineSource({ providerId: request.providerId, source: request.source, env: process.env });
+      if (!validated.ok) return err('invalid_request', validated.error);
+      try {
+        const ops = await getDirectSessionProviderOps(request.providerId);
+        requireProviderOp(ops.pageTranscript, request.providerId, 'transcript import');
+        const link = await ensureDirectSessionLink({ ...request, providerId: request.providerId, credentials, source: validated.source, forPersistedImport: true });
+        sessionId = link.sessionId;
+      } catch (error) {
+        return errFromProviderFailure(error);
+      }
+    }
+
+    const started = runtime.runner.startHistorical<Readonly<{ ok: true; sessionId: string }> | ReturnType<typeof err>>({
+      request: { actionId: PROVIDER_SESSION_IMPORT_ACTION_ID, input: request, requestId: request.requestId, scope: { sessionId } },
+      scope,
+      scopeSessionId: sessionId,
+      exclusiveKey: sessionId ? JSON.stringify(['direct-session-takeover', sessionId]) : JSON.stringify(['configured-acp-import', backendId, request.remoteSessionId]),
+      title: 'Import session history',
+      cancellation: 'supported',
+      execute: async ({ signal, update }) => {
+        update({ progress: { kind: 'phase', phase: 'reading', label: 'Reading history' } });
+        try {
+          if (backendId) {
+            const imported = await importConfiguredAcpSession({
+              request, credentials, backendId, signal,
+              onWriting: () => update({ progress: { kind: 'phase', phase: 'importing', label: 'Importing history' } }),
+            });
+            return { ok: true as const, sessionId: imported };
+          }
+          if (!sessionId) return err('internal_error', 'direct_session_import_failed');
+          const loaded = await loadLinkedDirectSession({ credentials, sessionId, machineId: request.machineId, includePendingImport: true });
+          if (!loaded.ok) {
+            if (loaded.error === 'session_is_not_direct') {
+              const rawSession = await fetchSessionById({ token: credentials.token, sessionId });
+              const metadata = rawSession && tryDecryptSessionMetadata({ credentials, rawSession });
+              if (metadata && !metadata.directSessionV1 && metadata.externalHistoryImportV1) return { ok: true as const, sessionId };
+            }
+            return err(loaded.errorCode, loaded.error);
+          }
+          const source = validateDirectMachineSource({ providerId: loaded.session.providerId, source: loaded.session.source, env: process.env });
+          if (!source.ok) return err('invalid_request', source.error);
+          const linked = { ...loaded.session, source: source.source };
+          const markers = await listSessionMarkers().catch(() => []);
+          if (linked.rawSession.active || findTrustedDirectSessionOwner({
+            markers, providerId: linked.providerId, remoteSessionId: linked.remoteSessionId, isPidAlive,
+          })) return err('invalid_request', 'Close the running session before importing its history.');
+          await importDirectSessionTranscript({
+            linked, credentials, sessionId, signal,
+            onProgress: ({ importedCount, totalCount }) => {
+              if (totalCount > 0) update({ progress: { kind: 'determinate', current: importedCount, total: totalCount, label: 'Importing history' } });
+            },
+          });
+          signal.throwIfAborted();
+          update({ cancellation: 'unsupported' });
+          await markDirectSessionImported({ linked, credentials, sessionId, directory: linked.sessionPath });
+          return { ok: true as const, sessionId };
+        } catch (error) {
+          signal.throwIfAborted();
+          return errFromProviderFailure(error);
+        }
+      },
+      projectResult: (result) => result.ok ? { ok: true, result: { sessionId: result.sessionId } } : result,
+    });
+    return started.kind === 'started' ? { ok: true, operation: started.operation } : err('invalid_request', 'direct_session_takeover_in_progress');
   });
 }

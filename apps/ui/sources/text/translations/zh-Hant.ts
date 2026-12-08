@@ -5758,6 +5758,8 @@ const zhHantOverrides: DeepPartial<TranslationStructure> = {
     directSessions: {
         browseTitle: "瀏覽提供者工作階段",
         browseOpenExisting: "瀏覽提供者工作階段",
+        browseImportSession: "匯入工作階段",
+        browseImportRequiresDaemonUpgrade: "請更新這台機器上的 Happier daemon，以匯入提供者的工作階段。",
         browseActionSubtitle: "選擇機器、提供者與工作階段，以便在這裡開啟。",
         browseFiltersTitle: "選擇來源",
         browseMachines: "機器",

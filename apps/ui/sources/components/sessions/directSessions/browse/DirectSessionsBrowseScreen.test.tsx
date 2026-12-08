@@ -38,6 +38,7 @@ const linkEnsureSpy = vi.hoisted(() => vi.fn(async () => ({
     sessionId: 'happy-session-1',
     created: true,
 })));
+const importStartSpy = vi.hoisted(() => vi.fn());
 const candidateDeleteSpy = vi.hoisted(() => vi.fn(async (): Promise<DirectSessionCandidateDeleteResponse> => ({
     ok: true as const,
     deleted: true as const,
@@ -57,6 +58,9 @@ const profileMock = vi.hoisted(() => ({
 const settingsMock = vi.hoisted(() => ({
     connectedServicesProfileLabelByKey: {
         'openai-codex/work': 'Work Profile',
+    },
+    acpCatalogSettingsV1: {
+        backends: ['qoder', 'traex'].map((id) => ({ id, title: id === 'qoder' ? 'Qoder CLI' : 'TraeX', capabilities: { supportsLoadSession: true } })),
     },
 }));
 let machinesState = [
@@ -130,6 +134,7 @@ vi.mock('@/sync/ops/machineDirectSessions', () => ({
     machineDirectSessionsCandidatesList: candidatesListSpy,
     machineDirectSessionCandidateDelete: candidateDeleteSpy,
     machineDirectSessionLinkEnsure: linkEnsureSpy,
+    machineProviderSessionImportStart: importStartSpy,
 }));
 
 const directSessionsBrowseScreenModulePromise = import('./DirectSessionsBrowseScreen');
@@ -187,12 +192,45 @@ describe('DirectSessionsBrowseScreen', () => {
         ];
         candidatesListSpy.mockClear();
         linkEnsureSpy.mockClear();
+        importStartSpy.mockReset();
         candidateDeleteSpy.mockClear();
         routerPushSpy.mockClear();
         routerNavigateSpy.mockClear();
         modalAlertSpy.mockClear();
         modalConfirmSpy.mockClear();
         modalConfirmSpy.mockResolvedValue(true);
+    });
+
+    it.each(['qoder', 'traex'])('imports a configured %s session without creating a Direct link', async (backendId) => {
+        const { DirectSessionsBrowseScreen } = await directSessionsBrowseScreenModulePromise;
+        const screen = await renderScreen(<DirectSessionsBrowseScreen interaction="importSession" />);
+        await act(async () => {
+            await findDropdownMenuByTriggerTestId(screen, 'direct-session-provider-picker-trigger')?.props?.onSelect?.(`acp:${backendId}`);
+        });
+        await flushHookEffects();
+        expect(candidatesListSpy).toHaveBeenLastCalledWith({
+            machineId: 'machine-1', providerId: 'customAcp', limit: 50,
+            source: { kind: 'acpSessionList', configuredBackendId: backendId },
+        });
+
+        importStartSpy.mockImplementation(async ({ requestId }) => ({
+            ok: true,
+            operation: {
+                version: 1, revision: 3, operationId: `import-${backendId}`, requestId, state: 'succeeded',
+                scope: { accountId: 'account-1', machineId: 'machine-1' },
+                actionId: 'providerSession.import', title: 'Import session history', cancellation: 'unsupported',
+                createdAt: 1, settledAt: 2, result: { sessionId: 'imported-session' },
+            },
+        }));
+        await act(async () => screen.findByTestId('direct-session-candidate:codex-session-1')!.props.onPress());
+        await flushHookEffects();
+
+        expect(importStartSpy).toHaveBeenCalledWith(expect.objectContaining({
+            providerId: 'customAcp', remoteSessionId: 'codex-session-1', directoryHint: '/tmp/worktree',
+            source: { kind: 'acpSessionList', configuredBackendId: backendId },
+        }), { serverId: undefined });
+        expect(linkEnsureSpy).not.toHaveBeenCalled();
+        expect(routerPushSpy).toHaveBeenCalledWith('/session/imported-session');
     });
 
     it('loads candidates for the default machine and provider', async () => {

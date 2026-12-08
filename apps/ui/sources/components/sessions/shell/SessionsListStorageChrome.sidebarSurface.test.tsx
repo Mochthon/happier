@@ -43,6 +43,16 @@ function flattenStyle(style: unknown): Record<string, unknown> {
 }
 
 describe('SessionsListStorageChrome sidebar surface', () => {
+    it('opens the import browser from Happier storage with Direct disabled', async () => {
+        const { SessionsListStorageChrome } = await import('./SessionsListStorageChrome');
+        const screen = await renderScreen(
+            <SessionsListStorageChrome directSessionsEnabled={false} storageKind="persisted" onSelectStorageKind={() => {}} />,
+        );
+
+        screen.findByTestId('sessions-import-button')!.props.onPress();
+        expect(routerState.push).toHaveBeenCalledWith('/direct/browse?interaction=import');
+    });
+
     it('renders the direct browse action without main-content ItemGroup constraints', async () => {
         const { SessionsListStorageChrome } = await import('./SessionsListStorageChrome');
 

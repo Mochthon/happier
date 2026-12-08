@@ -5665,6 +5665,8 @@ export const ru: TranslationStructure = {
   directSessions: {
     browseTitle: "Просмотр сессий провайдера",
     browseOpenExisting: "Просмотр сессий провайдера",
+    browseImportSession: "Импортировать сессию",
+    browseImportRequiresDaemonUpgrade: "Обновите демон Happier на этом компьютере, чтобы импортировать сессии провайдеров.",
     browseActionSubtitle: "Выберите машину, провайдера и сессию, чтобы открыть её здесь.",
     browseFiltersTitle: "Выберите источник",
     browseMachines: "Машины",

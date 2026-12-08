@@ -6394,6 +6394,8 @@ export const en = {
     directSessions: {
         browseTitle: 'Browse provider sessions',
         browseOpenExisting: 'Browse provider sessions',
+        browseImportSession: "Import session",
+        browseImportRequiresDaemonUpgrade: "Update the Happier daemon on this machine to import provider sessions.",
         browseActionSubtitle: 'Choose a machine, provider, and session to open it here.',
         browseFiltersTitle: 'Select source',
         browseMachines: 'Machines',

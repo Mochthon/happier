@@ -28,6 +28,7 @@ import {
 import { DirectBrowseCandidatesList } from './DirectBrowseCandidatesList';
 import { shouldUseCandidateSource } from './shouldUseCandidateSource';
 import { useDirectBrowseCandidates, type DirectBrowseCandidate } from './useDirectBrowseCandidates';
+import { importProviderSession } from './importProviderSession';
 import { Icon } from '@/components/ui/icons/Icon';
 
 type DirectBrowseProviderId = DirectSessionsProviderId;
@@ -42,7 +43,7 @@ export type DirectSessionsBrowseScopeLock = Readonly<{
     source: DirectSessionsSource;
 }>;
 
-export type DirectSessionsBrowseInteraction = 'openSession' | 'pickRemoteSessionId';
+export type DirectSessionsBrowseInteraction = 'openSession' | 'pickRemoteSessionId' | 'importSession';
 
 function getPreferredMachineId(
     machines: readonly Readonly<{ id: string; active?: boolean }>[],
@@ -79,6 +80,7 @@ export const DirectSessionsBrowseScreen = React.memo((props: Readonly<{
     onPickRemoteSessionId?: (remoteSessionId: string) => void;
 }>) => {
     const interaction: DirectSessionsBrowseInteraction = props.interaction ?? 'openSession';
+    const importing = interaction === 'importSession';
     const lockScope = props.lockScope ?? null;
     const locked = Boolean(lockScope);
     const navigateToSession = useNavigateToSession();
@@ -87,6 +89,9 @@ export const DirectSessionsBrowseScreen = React.memo((props: Readonly<{
     const machines = useAllMachines();
     const profile = useProfile();
     const settings = useSettings();
+    const configuredBackends = React.useMemo(() => importing
+        ? (settings.acpCatalogSettingsV1?.backends ?? []).filter((backend) => backend.capabilities.supportsLoadSession)
+        : [], [importing, settings.acpCatalogSettingsV1]);
     const providers = React.useMemo<ReadonlyArray<Readonly<{ id: DirectBrowseProviderId; label: string }>>>(
         () => listDirectBrowseProviderIds().map((providerId) => ({
             id: providerId,
@@ -101,6 +106,9 @@ export const DirectSessionsBrowseScreen = React.memo((props: Readonly<{
     const [selectedProviderId, setSelectedProviderId] = React.useState<DirectBrowseProviderId | null>(() => (
         lockScope?.providerId ?? getPreferredDirectBrowseProviderId(providerIds, null)
     ));
+    const [selectedConfiguredBackendId, setSelectedConfiguredBackendId] = React.useState<string | null>(null);
+    const configuredBackend = configuredBackends.find((backend) => backend.id === selectedConfiguredBackendId);
+    const effectiveProviderId = configuredBackend ? 'customAcp' : selectedProviderId;
     const sourceOptions = React.useMemo(() => {
         if (lockScope) {
             return [{
@@ -120,6 +128,8 @@ export const DirectSessionsBrowseScreen = React.memo((props: Readonly<{
         lockScope ? 'locked' : sourceOptions[0]?.key ?? null
     ));
     const [linkingSessionId, setLinkingSessionId] = React.useState<string | null>(null);
+    const importController = React.useRef<AbortController | null>(null);
+    React.useEffect(() => () => importController.current?.abort(), []);
     const [deletingSessionId, setDeletingSessionId] = React.useState<string | null>(null);
     const [searchQuery, setSearchQuery] = React.useState('');
     const [candidateSearchTerm, setCandidateSearchTerm] = React.useState('');
@@ -182,8 +192,10 @@ export const DirectSessionsBrowseScreen = React.memo((props: Readonly<{
     }, [lockScope, selectedSourceKey, sourceOptions]);
 
     const selectedSource = React.useMemo(
-        () => lockScope?.source ?? sourceOptions.find((option) => option.key === selectedSourceKey)?.source ?? sourceOptions[0]?.source ?? null,
-        [lockScope, selectedSourceKey, sourceOptions],
+        (): DirectSessionsSource | null => configuredBackend
+            ? { kind: 'acpSessionList', configuredBackendId: configuredBackend.id }
+            : lockScope?.source ?? sourceOptions.find((option) => option.key === selectedSourceKey)?.source ?? sourceOptions[0]?.source ?? null,
+        [configuredBackend, lockScope, selectedSourceKey, sourceOptions],
     );
     const machineMenuItems = React.useMemo(() => machines.map((machine) => ({
         id: machine.id,
@@ -191,11 +203,11 @@ export const DirectSessionsBrowseScreen = React.memo((props: Readonly<{
         subtitle: machine.active ? t('status.activeNow') : t('status.offline'),
         icon: <Icon name="desktop" size={16} color={theme.colors.text.secondary} />,
     })), [machines, theme.colors.text.secondary]);
-    const providerMenuItems = React.useMemo(() => providers.map((provider) => ({
-        id: provider.id,
-        title: provider.label,
-        icon: <Icon name="cpu" size={16} color={theme.colors.text.secondary} />,
-    })), [providers, theme.colors.text.secondary]);
+    const providerMenuItems = React.useMemo(() => [
+        ...providers.map((provider) => ({ id: provider.id, title: provider.label })),
+        ...configuredBackends.map((backend) => ({ id: `acp:${backend.id}`, title: backend.title })),
+    ].map((provider) => ({ ...provider, icon: <Icon name="cpu" size={16} color={theme.colors.text.secondary} /> })),
+    [configuredBackends, providers, theme.colors.text.secondary]);
     const sourceMenuItems = React.useMemo(() => sourceOptions.map((sourceOption) => ({
         id: sourceOption.key,
         title: sourceOption.label,
@@ -224,14 +236,14 @@ export const DirectSessionsBrowseScreen = React.memo((props: Readonly<{
     } = useDirectBrowseCandidates({
         machineId: effectiveSelectedMachineId,
         serverId: lockScope?.serverId ?? null,
-        providerId: selectedProviderId,
+        providerId: effectiveProviderId,
         source: selectedSource,
         searchTerm: candidateSearchTerm,
     });
 
-    const providerLabel = selectedProviderId
+    const providerLabel = configuredBackend?.title ?? (selectedProviderId
         ? t(getAgentCore(selectedProviderId).displayNameKey)
-        : '';
+        : '');
 
     const handleDeleteCandidate = React.useCallback(async (candidate: DirectBrowseCandidate) => {
         if (!effectiveSelectedMachineId || !selectedProviderId || !selectedSource || deletingSessionId) return;
@@ -262,15 +274,17 @@ export const DirectSessionsBrowseScreen = React.memo((props: Readonly<{
     }, [deletingSessionId, effectiveSelectedMachineId, lockScope?.serverId, removeCandidate, selectedProviderId, selectedSource]);
 
     const handleOpenCandidate = React.useCallback(async (candidate: DirectBrowseCandidate) => {
-        if (!effectiveSelectedMachineId || !selectedProviderId || !selectedSource) return;
+        if (!effectiveSelectedMachineId || !effectiveProviderId || !selectedSource || importController.current) return;
         if (interaction === 'pickRemoteSessionId') {
             props.onPickRemoteSessionId?.(candidate.remoteSessionId);
             return;
         }
+        const controller = importing ? new AbortController() : null;
+        importController.current = controller;
         setLinkingSessionId(candidate.remoteSessionId);
         try {
-            const linkEnsureExtras = resolveDirectBrowseLinkEnsureRequestExtras({
-                providerId: selectedProviderId,
+            const linkEnsureExtras = effectiveProviderId === 'customAcp' ? {} : resolveDirectBrowseLinkEnsureRequestExtras({
+                providerId: effectiveProviderId,
                 source: selectedSource,
                 candidate,
             });
@@ -282,7 +296,6 @@ export const DirectSessionsBrowseScreen = React.memo((props: Readonly<{
                 : selectedSource;
             const request = {
                 machineId: effectiveSelectedMachineId,
-                providerId: selectedProviderId,
                 remoteSessionId: candidate.remoteSessionId,
                 ...(candidate.title ? { titleHint: candidate.title } : {}),
                 ...(candidate.createdAtMs !== undefined ? { sourceCreatedAtMs: candidate.createdAtMs } : {}),
@@ -291,20 +304,30 @@ export const DirectSessionsBrowseScreen = React.memo((props: Readonly<{
                 ...linkEnsureExtras,
                 source: effectiveSource,
             };
+            if (controller) {
+                const sessionId = await importProviderSession({ ...request, providerId: effectiveProviderId }, { serverId: lockScope?.serverId, signal: controller.signal });
+                if (!controller.signal.aborted) await navigateToSession(sessionId);
+                return;
+            }
+            if (effectiveProviderId === 'customAcp') return;
+            const directRequest = { ...request, providerId: effectiveProviderId };
             const result = lockScope?.serverId
-                ? await machineDirectSessionLinkEnsure(request, { serverId: lockScope.serverId })
-                : await machineDirectSessionLinkEnsure(request);
+                ? await machineDirectSessionLinkEnsure(directRequest, { serverId: lockScope.serverId })
+                : await machineDirectSessionLinkEnsure(directRequest);
             if (!result.ok) {
                 Modal.alert(t('common.error'), result.error);
                 return;
             }
             await navigateToSession(result.sessionId);
         } catch (linkError) {
-            Modal.alert(t('common.error'), linkError instanceof Error ? linkError.message : t('directSessions.browseLinkFailed'));
+            if (!controller?.signal.aborted) {
+                Modal.alert(t('common.error'), linkError instanceof Error ? linkError.message : t('directSessions.browseLinkFailed'));
+            }
         } finally {
-            setLinkingSessionId(null);
+            importController.current = null;
+            if (!controller?.signal.aborted) setLinkingSessionId(null);
         }
-    }, [effectiveSelectedMachineId, interaction, lockScope?.serverId, navigateToSession, props, selectedProviderId, selectedSource]);
+    }, [effectiveSelectedMachineId, effectiveProviderId, importing, interaction, lockScope?.serverId, navigateToSession, props, selectedSource]);
 
     return (
         <PopoverScope boundaryRef={popoverBoundaryRef}>
@@ -351,9 +374,14 @@ export const DirectSessionsBrowseScreen = React.memo((props: Readonly<{
                                     open={providerMenuOpen}
                                     onOpenChange={setProviderMenuOpen}
                                     items={providerMenuItems}
-                                    selectedId={selectedProviderId}
+                                    selectedId={configuredBackend ? `acp:${configuredBackend.id}` : selectedProviderId}
                                     onSelect={(itemId) => {
-                                        setSelectedProviderId(itemId as DirectBrowseProviderId);
+                                        if (itemId.startsWith('acp:')) {
+                                            setSelectedConfiguredBackendId(itemId.slice(4));
+                                        } else {
+                                            setSelectedConfiguredBackendId(null);
+                                            setSelectedProviderId(itemId as DirectBrowseProviderId);
+                                        }
                                         setProviderMenuOpen(false);
                                     }}
                                     showCategoryTitles={false}
@@ -372,7 +400,7 @@ export const DirectSessionsBrowseScreen = React.memo((props: Readonly<{
                                         },
                                     }}
                                 />
-                                <DropdownMenu
+                                {configuredBackend ? null : <DropdownMenu
                                     open={sourceMenuOpen}
                                     onOpenChange={setSourceMenuOpen}
                                     items={sourceMenuItems}
@@ -396,7 +424,7 @@ export const DirectSessionsBrowseScreen = React.memo((props: Readonly<{
                                             testID: 'direct-session-source-picker-trigger',
                                         },
                                     }}
-                                />
+                                />}
                             </>
                         )}
                     </ItemGroup>
@@ -411,7 +439,7 @@ export const DirectSessionsBrowseScreen = React.memo((props: Readonly<{
                     searchAugmenting={searchAugmenting}
                     linkingSessionId={linkingSessionId}
                     deletingSessionId={deletingSessionId}
-                    canDeleteCandidates={canDeleteCandidates}
+                    canDeleteCandidates={!importing && canDeleteCandidates}
                     providerLabel={providerLabel}
                     searchQuery={searchQuery}
                     onSearchQueryChange={setSearchQuery}

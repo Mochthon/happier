@@ -273,9 +273,9 @@ async function importMessageDeltas(
   );
 }
 
-async function importFullReplay(
+export async function importFullReplay(
   params: {
-    session: AcpReplayHistorySessionClient;
+    session: Pick<AcpReplayHistorySessionClient, 'sendUserTextMessageCommitted' | 'sendAgentMessageCommitted'>;
     provider: ACPProvider;
     remoteSessionId: string;
   },

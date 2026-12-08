@@ -56,6 +56,8 @@ export const RPC_METHODS = {
   DAEMON_DIRECT_SESSIONS_CANDIDATES_LIST: 'daemon.directSessions.candidates.list',
   DAEMON_DIRECT_SESSION_CANDIDATE_DELETE: 'daemon.directSessions.candidate.delete',
   DAEMON_DIRECT_SESSION_LINK_ENSURE: 'daemon.directSessions.link.ensure',
+  DAEMON_PROVIDER_SESSION_IMPORT_START: 'daemon.providerSession.import.start',
+  DAEMON_PROVIDER_SESSION_ACP_CANDIDATES_LIST: 'daemon.providerSession.acp.candidates.list',
   DAEMON_DIRECT_SESSION_ATTACH: 'daemon.directSessions.attach',
   DAEMON_DIRECT_SESSION_DETACH: 'daemon.directSessions.detach',
   DAEMON_DIRECT_SESSION_FOLLOW_POLICY_SET: 'daemon.directSessions.followPolicy.set',
@@ -223,6 +225,7 @@ const SOCKET_RPC_PROVIDER_STARTING_METHODS = new Set<string>([
   RPC_METHODS.DAEMON_DIRECT_SESSION_TAKEOVER,
   RPC_METHODS.DAEMON_DIRECT_SESSION_TAKEOVER_PERSIST,
   RPC_METHODS.DAEMON_DIRECT_SESSION_TAKEOVER_PERSIST_START,
+  RPC_METHODS.DAEMON_PROVIDER_SESSION_IMPORT_START,
 ]);
 
 function normalizeSocketRpcSessionId(value: unknown): string | null {

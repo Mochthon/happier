@@ -136,7 +136,7 @@ function build({ output, frontend, hsetup }) {
 
     const configPath = join(stagedTauri, 'tauri.conf.json');
     const config = JSON.parse(readFileSync(configPath, 'utf8'));
-    config.version += '+ubuntu20.1';
+    config.version += '+ubuntu20.3';
     config.productName = 'Happier Ubuntu 20.04';
     config.mainBinaryName = binaryName;
     config.identifier = 'dev.happier.app.ubuntu20';

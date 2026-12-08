@@ -596,8 +596,10 @@ const RootLayoutShell = React.memo(function RootLayoutShell(): React.ReactElemen
             />
             <Stack.Screen
                 name="direct/browse"
-                options={({ navigation }) => ({
-                    headerTitle: t('directSessions.browseTitle'),
+                options={({ navigation, route }) => ({
+                    headerTitle: t((route.params as { interaction?: string } | undefined)?.interaction === 'import'
+                        ? 'directSessions.browseImportSession'
+                        : 'directSessions.browseTitle'),
                     headerShown: true,
                     headerBackTitle: t('common.cancel'),
                     presentation: 'modal',

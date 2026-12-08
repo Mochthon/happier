@@ -51,7 +51,7 @@ export function validateDirectMachineSource(params: Readonly<{
   // Generic ACP `session/list` source: no provider branch and no daemon-owned filesystem location.
   // Admission is the leaf capability declaration; the live ACP handshake remains the authority.
   if (source.kind === 'acpSessionList') {
-    if (!isAcpSessionListingDeclared(providerId as AgentId)) {
+    if (source.configuredBackendId || !isAcpSessionListingDeclared(providerId as AgentId)) {
       return err('provider/source mismatch');
     }
     const rawCwd = typeof source.cwd === 'string' ? source.cwd.trim() : '';

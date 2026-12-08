@@ -51,6 +51,34 @@ function toCandidate(session: AcpListedSession): DirectSessionCandidateV1 {
   };
 }
 
+export async function listAcpSessionCandidates(params: Readonly<{
+  backend: AcpSessionListingBackend;
+  cwd: string | null;
+  cursor?: string | null;
+  searchTerm?: string;
+  allowDelete: boolean;
+}>): Promise<DirectSessionCandidatesPage> {
+  const { backend, cwd, cursor, searchTerm, allowDelete } = params;
+  try {
+    if (!backend.listSessions) throw new DirectSessionsProviderUnavailableError('Backend does not implement ACP session listing.');
+    const page = await backend.listSessions({ cwd, cursor: cursor ?? null });
+    const term = searchTerm?.trim();
+    return {
+      candidates: (term ? page.sessions.filter((session) => matchesSearchTerm(session, term)) : page.sessions).map(toCandidate),
+      nextCursor: page.nextCursor,
+      capabilities: { deleteCandidate: allowDelete && page.canDelete },
+      ...(term ? { searchIncomplete: true } : {}),
+    };
+  } catch (error) {
+    if (error instanceof AcpSessionCapabilityNotNegotiatedError) {
+      throw new DirectSessionsProviderUnavailableError(error.message);
+    }
+    throw error;
+  } finally {
+    await backend.dispose().catch(() => undefined);
+  }
+}
+
 /**
  * Generic direct-sessions ops backed by ACP `session/list`.
  *
@@ -78,36 +106,7 @@ export function createAcpSessionListDirectSessionProviderOps(agentId: AgentId): 
       // daemon may be asked about a directory that no longer exists. The short-lived listing
       // process therefore always launches from the daemon's own working directory.
       const backend = (await createSharedAcpBackend({ agentId, cwd: process.cwd() })) as AcpSessionListingBackend;
-      let page: AcpSessionListPage;
-      try {
-        if (typeof backend.listSessions !== 'function') {
-          throw new DirectSessionsProviderUnavailableError(
-            `Agent '${agentId}' backend does not implement ACP session listing.`,
-          );
-        }
-        page = await backend.listSessions({ cwd, cursor: cursor ?? null });
-      } catch (error) {
-        if (error instanceof AcpSessionCapabilityNotNegotiatedError) {
-          throw new DirectSessionsProviderUnavailableError(error.message);
-        }
-        throw error;
-      } finally {
-        // The listing connection is short-lived on both the success and the failure path.
-        await backend.dispose().catch(() => undefined);
-      }
-
-      const normalizedSearchTerm = typeof searchTerm === 'string' ? searchTerm.trim() : '';
-      const matched = normalizedSearchTerm
-        ? page.sessions.filter((session) => matchesSearchTerm(session, normalizedSearchTerm))
-        : page.sessions;
-
-      return {
-        candidates: matched.map(toCandidate),
-        nextCursor: page.nextCursor,
-        capabilities: { deleteCandidate: page.canDelete },
-        // ACP owns pagination, so a search only saw the page the agent returned.
-        ...(normalizedSearchTerm ? { searchIncomplete: true } : {}),
-      };
+      return await listAcpSessionCandidates({ backend, cwd, cursor, searchTerm, allowDelete: true });
     },
     deleteCandidate: async ({ source, remoteSessionId }): Promise<void> => {
       if (source.kind !== 'acpSessionList') {

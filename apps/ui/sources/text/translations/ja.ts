@@ -6997,6 +6997,8 @@ localTailscale: {
   directSessions: {
     browseTitle: "プロバイダー セッションを参照",
     browseOpenExisting: "プロバイダー セッションを参照",
+    browseImportSession: "セッションをインポート",
+    browseImportRequiresDaemonUpgrade: "プロバイダーのセッションをインポートするには、このマシンの Happier デーモンを更新してください。",
     browseActionSubtitle: "ここで開くマシン、プロバイダー、セッションを選択します。",
     browseFiltersTitle: "ソースを選択",
     browseMachines: "マシン",

@@ -6525,6 +6525,8 @@ export const zhHans: TranslationStructure = {
   directSessions: {
     browseTitle: "浏览提供方会话",
     browseOpenExisting: "浏览提供方会话",
+    browseImportSession: "导入会话",
+    browseImportRequiresDaemonUpgrade: "请更新这台机器上的 Happier daemon，以便导入提供方的会话。",
     browseActionSubtitle: "选择一台机器、一个提供方和一个会话，以便在这里打开。",
     browseFiltersTitle: "选择来源",
     browseMachines: "机器",
