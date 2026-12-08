@@ -107,6 +107,8 @@ function finalizeDeb(source, work, destination) {
 }
 
 function build({ output, frontend, hsetup }) {
+  const revision = process.env.HAPPIER_UBUNTU20_REVISION ?? '3';
+  if (!/^[1-9][0-9]*$/.test(revision)) throw new Error('Expected a positive Ubuntu 20.04 package revision.');
   if (process.platform !== 'linux' || process.arch !== 'x64' || capture('getconf', ['GNU_LIBC_VERSION']) !== 'glibc 2.31') {
     throw new Error('Run the Ubuntu 20.04 desktop build on a glibc 2.31 x86_64 build host.');
   }
@@ -136,7 +138,7 @@ function build({ output, frontend, hsetup }) {
 
     const configPath = join(stagedTauri, 'tauri.conf.json');
     const config = JSON.parse(readFileSync(configPath, 'utf8'));
-    config.version += '+ubuntu20.3';
+    config.version += `+ubuntu20.${revision}`;
     config.productName = 'Happier Ubuntu 20.04';
     config.mainBinaryName = binaryName;
     config.identifier = 'dev.happier.app.ubuntu20';

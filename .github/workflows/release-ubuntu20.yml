@@ -1,0 +1,140 @@
+name: Ubuntu 20.04 preview release
+
+on:
+  push:
+    branches: [ubuntu20-qoder-trae]
+    tags: ['v*-ubuntu20.*']
+    paths:
+      - .github/workflows/release-ubuntu20.yml
+      - scripts/pipeline/tauri/ubuntu20/**
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing Ubuntu 20.04 release tag
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ubuntu20-preview-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'Mochthon/happier'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      release_tag: ${{ steps.source.outputs.release_tag }}
+      source_sha: ${{ steps.source.outputs.source_sha }}
+      build_needed: ${{ steps.source.outputs.build_needed }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Resolve release source
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REQUESTED_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$REQUESTED_TAG" ]]; then
+            release_tag="$REQUESTED_TAG"
+          elif [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            release_tag="$GITHUB_REF_NAME"
+          else
+            release_tag=$(git ls-remote --tags --refs origin 'refs/tags/v*-ubuntu20.*' |
+              cut -f2 | sed 's@^refs/tags/@@' | sort -V | tail -n 1)
+          fi
+          [[ "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-ubuntu20\.[1-9][0-9]*$ ]]
+          source_sha=$(gh api "repos/$GH_REPO/commits/$release_tag" --jq .sha)
+          [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
+          ancestry=$(gh api "repos/$GH_REPO/compare/$source_sha...ubuntu20-qoder-trae" --jq .status)
+          [[ "$ancestry" == identical || "$ancestry" == ahead ]]
+          published=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" |
+            jq -s --arg tag "$release_tag" 'add | any(.tag_name == $tag and (.draft | not))')
+          printf 'release_tag=%s\nsource_sha=%s\n' "$release_tag" "$source_sha" >> "$GITHUB_OUTPUT"
+          if [[ "$published" == true ]]; then
+            echo 'build_needed=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'build_needed=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: steps.source.outputs.build_needed == 'true'
+        with:
+          ref: ${{ steps.source.outputs.source_sha }}
+          path: release-source
+          persist-credentials: false
+
+      - name: Build and verify Focal packages
+        if: steps.source.outputs.build_needed == 'true'
+        env:
+          RELEASE_TAG: ${{ steps.source.outputs.release_tag }}
+          RELEASE_SHA: ${{ steps.source.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git -C release-source rev-parse HEAD)" = "$RELEASE_SHA"
+          focal_dir="$GITHUB_WORKSPACE/scripts/pipeline/tauri/ubuntu20"
+          rust_version=$(sed -n 's/^rust-version = "\([0-9.]*\)"$/\1/p' release-source/apps/ui/src-tauri/Cargo.toml)
+          docker build --tag happier-ubuntu20-build \
+            --build-arg "NODE_VERSION=$(cat release-source/.node-version)" \
+            --build-arg "RUST_VERSION=$rust_version" \
+            --build-arg "BUILD_UID=$(id -u)" --build-arg "BUILD_GID=$(id -g)" "$focal_dir"
+          mkdir -p release-artifacts
+          docker run --rm \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/release-source,target=/source" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/release-artifacts,target=/out" \
+            --mount "type=bind,source=$focal_dir,target=/focal,readonly" \
+            happier-ubuntu20-build bash /focal/build-release.sh "$RELEASE_TAG" /out
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: steps.source.outputs.build_needed == 'true'
+        with:
+          name: ubuntu20-release
+          path: release-artifacts/
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: build
+    if: needs.build.outputs.build_needed == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ubuntu20-release
+          path: release-artifacts
+
+      - name: Publish verified preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+          RELEASE_SHA: ${{ needs.build.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)" = "$RELEASE_SHA"
+          (cd release-artifacts && sha256sum -c SHA256SUMS)
+          node scripts/pipeline/github/publish-release.mjs \
+            --tag "$RELEASE_TAG" --target-sha "$RELEASE_SHA" \
+            --title "Happier $RELEASE_TAG for Ubuntu 20.04 (amd64)" \
+            --prerelease true --rolling-tag false --generate-notes false \
+            --notes 'This preview includes the native Ubuntu 20.04 desktop and its matching CLI and daemon. Verify the two downloads with SHA256SUMS before installing.' \
+            --assets-dir release-artifacts
+          gh release view "$RELEASE_TAG" --json url,isDraft,assets --jq 'select(.isDraft == false and (.assets | length) == 3) | .url' | grep -E '^https://github\.com/'

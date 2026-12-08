@@ -232,6 +232,13 @@ a temporary directory. Older WebKitGTK uses Tauri's authenticated message
 bridge for IPC and supports cookie queries by URL. The package includes the
 same Expo frontend and `hsetup` sidecar used by the desktop build.
 
+In the `Mochthon/happier` fork, the Ubuntu 20.04 preview release workflow builds
+the desktop DEB and matching CLI tarball in an Ubuntu 20.04 container. Push a
+`v<desktop-version>-ubuntu20.<revision>` tag for a commit on
+`ubuntu20-qoder-trae` to build and publish a preview. The workflow verifies both
+packages and publishes them with `SHA256SUMS` using the repository's Actions
+token.
+
 ## Desktop-initiated CLI acquisition
 
 The desktop app acquires the Happier CLI itself; the user never runs an installer to connect the
