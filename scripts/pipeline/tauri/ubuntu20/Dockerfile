@@ -5,7 +5,8 @@ ARG RUST_VERSION
 ARG BUILD_UID=1000
 ARG BUILD_GID=1000
 
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+RUN apt-get -o Acquire::Retries=3 update \
+    && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
     binutils build-essential ca-certificates curl dbus dpkg-dev fonts-dejavu-core g++-10 git \
     libayatana-appindicator3-dev libgtk-3-dev librsvg2-dev libssl-dev libwebkit2gtk-4.0-dev \
     patch pkg-config python3 xauth xvfb xz-utils \

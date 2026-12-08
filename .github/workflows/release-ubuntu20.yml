@@ -6,6 +6,7 @@ on:
     tags: ['v*-ubuntu20.*']
     paths:
       - .github/workflows/release-ubuntu20.yml
+      - scripts/pipeline/github/publish-release.mjs
       - scripts/pipeline/tauri/ubuntu20/**
   workflow_dispatch:
     inputs:

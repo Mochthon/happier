@@ -275,8 +275,11 @@ function ensureImmutableTagViaGithubApi(params) {
   });
 
   if (existingSha) {
-    if (existingSha !== sha) {
-      fail(`Tag refs/tags/${tag} already exists at a different sha (${existingSha}); refusing to move immutable tag.`);
+    const commitSha = existingSha === sha ? sha : run('gh', [
+      'api', `repos/${repo}/commits/${encodeURIComponent(`refs/tags/${tag}`)}`, '--jq', '.sha',
+    ], { env: params.env, dryRun: params.dryRun }).trim();
+    if (commitSha !== sha) {
+      fail(`Tag refs/tags/${tag} already exists at a different sha (${commitSha}); refusing to move immutable tag.`);
     }
     return true;
   }
