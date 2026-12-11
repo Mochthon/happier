@@ -165,7 +165,7 @@ describe('AcpCatalogSettingsScreen', () => {
         );
     });
 
-    it('opens the editor with Qoder or TRAE selected from the custom backends group', async () => {
+    it('opens the editor with Qoder, QoderCN, or TRAE selected from the custom backends group', async () => {
         shared.settingsState.value = {
             v: 2,
             backends: [],
@@ -186,6 +186,7 @@ describe('AcpCatalogSettingsScreen', () => {
         expect(screen.findAllByTestId('settings.acpCatalog.itemGroup.untitled')).toHaveLength(0);
 
         screen.pressRow('settings.acpCatalog.preset.qoder');
+        screen.pressRow('settings.acpCatalog.preset.qodercn');
         screen.pressRow('settings.acpCatalog.preset.trae');
 
         expect(shared.routerPushSpy).toHaveBeenNthCalledWith(1, {
@@ -193,6 +194,10 @@ describe('AcpCatalogSettingsScreen', () => {
             params: { preset: 'qoder' },
         });
         expect(shared.routerPushSpy).toHaveBeenNthCalledWith(2, {
+            pathname: '/settings/acp-backend',
+            params: { preset: 'qodercn' },
+        });
+        expect(shared.routerPushSpy).toHaveBeenNthCalledWith(3, {
             pathname: '/settings/acp-backend',
             params: { preset: 'trae' },
         });

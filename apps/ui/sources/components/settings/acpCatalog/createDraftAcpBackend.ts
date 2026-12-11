@@ -2,6 +2,7 @@ import type { AcpBackendDefinitionV1 } from '@happier-dev/protocol';
 
 export const ACP_BACKEND_PRESETS = [
     { id: 'qoder', title: 'Qoder CLI', command: 'qodercli', args: ['--acp'], docsUrl: 'https://qoder.com/cli' },
+    { id: 'qodercn', title: 'QoderCN CLI', command: 'qoderclicn', args: ['--acp'], docsUrl: 'https://qoder.cn/cli' },
     { id: 'trae', title: 'TRAE CLI', command: 'traecli', args: ['acp', 'serve'], docsUrl: 'https://docs.trae.cn/cli_get-started-with-trae-cli-2' },
 ] as const;
 

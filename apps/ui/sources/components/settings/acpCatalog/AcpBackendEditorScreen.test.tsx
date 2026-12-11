@@ -41,6 +41,7 @@ describe('AcpBackendEditorScreen', () => {
 
     it.each([
         { preset: 'qoder', command: 'qodercli', args: ['--acp'] },
+        { preset: 'qodercn', command: 'qoderclicn', args: ['--acp'] },
         { preset: 'trae', command: 'traecli', args: ['acp', 'serve'] },
     ])('saves the $preset launcher as a resumable custom backend without replacing an existing backend', async ({ preset, command, args }) => {
         state.preset = preset;

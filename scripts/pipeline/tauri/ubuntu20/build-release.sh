@@ -35,7 +35,8 @@ export CI=true EXPO_NO_TELEMETRY=1 ONNXRUNTIME_NODE_INSTALL_CUDA=skip
 export HAPPIER_INSTALL_SCOPE=ui,cli,protocol,agents,cli-common,release-runtime,transfers,connection-supervisor,audio-stream-native,sherpa-native
 
 bash scripts/ci/yarn-install-with-retry.sh --frozen-lockfile --ignore-engines --non-interactive --network-timeout 600000
-yarn -s --cwd apps/ui tauri:prepare:build
+# WebKitGTK 2.38 needs the legacy media-query syntax retained by this target.
+BROWSERSLIST='defaults, safari 16.0' yarn -s --cwd apps/ui tauri:prepare:build
 HAPPIER_UBUNTU20_REVISION="$revision" node scripts/pipeline/tauri/build-ubuntu20-desktop.mjs "$output_dir"
 
 HAPPIER_CLI_BUILD_VERSION="$cli_version" yarn -s --cwd apps/cli build

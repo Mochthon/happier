@@ -130,9 +130,27 @@ describe('direct-session import operation', () => {
     expect(spawnSession).not.toHaveBeenCalled();
   });
 
-  it('lists a configured ACP session and commits its replay to Happier storage using the original backend identity', async () => {
-    const script = join(root, 'fake-provider.mjs');
-    await writeFile(script, `
+  it.each([
+    { backendId: 'traex', launcher: null, configVariable: null },
+    ...(process.platform === 'win32' ? [] : [
+      { backendId: 'qoder', launcher: 'qodercli', configVariable: 'QODER_CONFIG_DIR' },
+      { backendId: 'qodercn', launcher: 'qoderclicn', configVariable: 'QODERCN_CONFIG_DIR' },
+    ]),
+  ])('lists and imports a configured $backendId session using its real working directory', async ({ backendId, launcher, configVariable }) => {
+    const loadDirectory = join(root, 'project');
+    await mkdir(loadDirectory);
+    const directoryHint = launcher ? undefined : loadDirectory;
+    const configDirectory = join(root, 'provider-data');
+    if (configVariable) {
+      const projectStore = join(configDirectory, 'projects', '-encoded-project');
+      await mkdir(projectStore, { recursive: true });
+      await writeFile(join(projectStore, 'original.jsonl'), [
+        { type: 'mode', mode: 'default' },
+        { type: 'user', sessionId: 'original', cwd: loadDirectory },
+      ].map((record) => JSON.stringify(record)).join('\n'));
+    }
+    const script = join(root, launcher ?? 'fake-provider.mjs');
+    await writeFile(script, `#!/usr/bin/env node
 import { createInterface } from 'node:readline';
 const reply = (message) => process.stdout.write(JSON.stringify({jsonrpc: '2.0', ...message}) + '\\n');
 for await (const line of createInterface({ input: process.stdin })) {
@@ -140,8 +158,8 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (method === 'initialize') {
     reply({ id, result: { protocolVersion: 1, authMethods: [], agentCapabilities: { loadSession: true, sessionCapabilities: { list: {}, close: {} } } } });
   } else if (method === 'session/list') {
-    reply({ id, result: { sessions: [{ sessionId: 'original', cwd: ${JSON.stringify(root)}, title: 'Original session' }] } });
-  } else if (method === 'session/load' && params.sessionId === 'original' && params.cwd === ${JSON.stringify(root)}) {
+    reply({ id, result: { sessions: [${JSON.stringify({ sessionId: 'original', cwd: directoryHint ?? '', title: 'Original session' })}] } });
+  } else if (method === 'session/load' && params.sessionId === 'original' && params.cwd === ${JSON.stringify(loadDirectory)}) {
     for (const [sessionUpdate, text] of [['user_message_chunk', 'Question'], ['agent_message_chunk', 'Answer']]) {
       reply({ method: 'session/update', params: { sessionId: 'original', update: { sessionUpdate, content: { type: 'text', text } } } });
     }
@@ -150,9 +168,11 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply({ id, error: { code: -32601, message: 'Unexpected request' } });
   }
 }
-`);
+`, { mode: 0o700 });
     accountSettings.mockResolvedValue({ settings: { acpCatalogSettingsV1: { v: 2, backends: [{
-      id: 'traex', name: 'traex', title: 'TraeX', command: process.execPath, args: [script],
+      id: backendId, name: backendId, title: backendId,
+      command: launcher ? script : process.execPath, args: launcher ? ['--acp'] : [script],
+      ...(configVariable ? { env: { [configVariable]: { t: 'literal', v: configDirectory } } } : {}),
       capabilities: { supportsLoadSession: true }, createdAt: 1, updatedAt: 1,
     }] } } });
     const sessionsHttp = await import('@/session/transport/http/sessionsHttp');
@@ -163,12 +183,14 @@ for await (const line of createInterface({ input: process.stdin })) {
     const write = vi.spyOn(sessionsHttp, 'commitSessionStoredMessage').mockResolvedValue({
       didWrite: true, messageId: 'message', seq: 1, createdAt: 1,
     });
-    const scope = { machineId: 'm1', providerId: 'customAcp', source: { kind: 'acpSessionList', configuredBackendId: 'traex' } };
+    const scope = { machineId: 'm1', providerId: 'customAcp', source: { kind: 'acpSessionList', configuredBackendId: backendId } };
     const listed = await handlers.get(RPC_METHODS.DAEMON_PROVIDER_SESSION_ACP_CANDIDATES_LIST)!(scope);
-    expect(listed).toMatchObject({ ok: true, candidates: [{ remoteSessionId: 'original', title: 'Original session', details: { path: root } }] });
+    expect(listed).toMatchObject({ ok: true, candidates: [{ remoteSessionId: 'original', title: 'Original session',
+      ...(directoryHint ? { details: { path: directoryHint } } : {}),
+    }] });
 
     const started = await handlers.get(RPC_METHODS.DAEMON_PROVIDER_SESSION_IMPORT_START)!({
-      ...scope, requestId: 'acp-import', remoteSessionId: 'original', directoryHint: root,
+      ...scope, requestId: 'acp-import', remoteSessionId: 'original', ...(directoryHint ? { directoryHint } : {}),
     });
     operation = ActionOperationSnapshotV1Schema.parse((started as { operation: unknown }).operation);
     await waitFor(async () => expect(await get()).toMatchObject({
@@ -177,11 +199,11 @@ for await (const line of createInterface({ input: process.stdin })) {
     expect(create).toHaveBeenCalledOnce();
     expect(write.mock.calls.map(([call]) => [call.messageRole, call.content])).toMatchObject([
       ['user', { t: 'plain', v: { content: { type: 'text', text: 'Question' } } }],
-      ['agent', { t: 'plain', v: { content: { type: 'acp', provider: 'acp:traex', data: { type: 'message', message: 'Answer' } } } }],
+      ['agent', { t: 'plain', v: { content: { type: 'acp', provider: `acp:${backendId}`, data: { type: 'message', message: 'Answer' } } } }],
     ]);
     expect(JSON.parse(session.metadata)).toMatchObject({
-      flavor: 'acp:traex', customAcpSessionId: 'original',
-      externalHistoryImportV1: { providerId: 'customAcp', backendId: 'traex', remoteSessionId: 'original' },
+      flavor: `acp:${backendId}`, customAcpSessionId: 'original', path: loadDirectory,
+      externalHistoryImportV1: { providerId: 'customAcp', backendId, remoteSessionId: 'original' },
     });
     expect(JSON.parse(session.metadata)).not.toHaveProperty('directSessionV1');
     expect(spawnSession).not.toHaveBeenCalled();

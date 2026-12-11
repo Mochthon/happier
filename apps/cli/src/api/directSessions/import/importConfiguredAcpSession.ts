@@ -7,10 +7,12 @@ import type { ProviderSessionImportRequest, SessionMessageRole } from '@happier-
 
 import { importFullReplay } from '@/agent/acp/history/importAcpReplayHistory';
 import { buildConfiguredAcpBackendSessionMetadata } from '@/agent/acp/catalog/configured/buildConfiguredAcpBackendSessionMetadata';
+import { materializeConfiguredAcpEnvironment } from '@/agent/acp/catalog/configured/materializeConfiguredAcpEnvironment';
 import { resolveConfiguredAcpBackendFromAccountSettings } from '@/agent/acp/catalog/configured/resolveConfiguredAcpBackendFromAccountSettings';
 import { buildAcpAgentMessageEnvelope } from '@/api/session/acpMessageEnvelope';
 import { resolveAcpSessionMessageRole } from '@/api/session/messageRole';
 import { DirectSessionsProviderUnavailableError } from '@/backends/directSessions/providerOps';
+import { resolveQoderAcpSessionDirectory } from '@/backends/qoder/directSessions/resolveQoderAcpSessionDirectory';
 import { createConfiguredAcpProbeBackend } from '@/capabilities/probes/createConfiguredAcpProbeBackend';
 import type { Credentials } from '@/persistence';
 import { updateSessionMetadataWithRetry } from '@/session/metadata/updateSessionMetadataWithRetry';
@@ -29,6 +31,16 @@ export async function resolveConfiguredAcpSessionHistory(credentials: Credential
   const backendTarget = { kind: 'configuredAcpBackend' as const, backendId: configured.backendId };
   return {
     title: configured.title,
+    recoverDirectory: (sessionId: string, signal: AbortSignal) => resolveQoderAcpSessionDirectory({
+      command: configured.command,
+      args: configured.args,
+      sessionId,
+      signal,
+      resolveEnvironment: () => ({
+        ...process.env,
+        ...materializeConfiguredAcpEnvironment({ backend: configured, accountSettings: settings, credentials }),
+      }),
+    }),
     createBackend: async (cwd: string) => {
       const backend = await createConfiguredAcpProbeBackend({
         agentId: 'customAcp', backendTarget, cwd, credentials, accountSettings: settings,
@@ -37,6 +49,10 @@ export async function resolveConfiguredAcpSessionHistory(credentials: Credential
       return backend;
     },
   };
+}
+
+async function readAvailableDirectory(directory: string | undefined | null): Promise<string | null> {
+  return directory && isAbsolute(directory) && (await stat(directory).catch(() => null))?.isDirectory() ? directory : null;
 }
 
 export async function importConfiguredAcpSession(params: Readonly<{
@@ -48,12 +64,14 @@ export async function importConfiguredAcpSession(params: Readonly<{
 }>): Promise<string> {
   const { credentials, request, backendId, signal } = params;
   const { remoteSessionId, machineId, directoryHint } = request;
-  if (!directoryHint || !isAbsolute(directoryHint) || !(await stat(directoryHint).catch(() => null))?.isDirectory()) {
+  const configured = await resolveConfiguredAcpSessionHistory(credentials, backendId);
+  const directory = await readAvailableDirectory(directoryHint)
+    ?? await readAvailableDirectory(await configured.recoverDirectory(remoteSessionId, signal));
+  if (!directory) {
     throw new DirectSessionsProviderUnavailableError('The original session’s working directory is unavailable on this machine.');
   }
-  const configured = await resolveConfiguredAcpSessionHistory(credentials, backendId);
   signal.throwIfAborted();
-  const backend = await configured.createBackend(directoryHint);
+  const backend = await configured.createBackend(directory);
   const dispose = () => { void backend.dispose({ preserveProviderSession: true }).catch(() => undefined); };
   signal.addEventListener('abort', dispose, { once: true });
   const loaded = await (async () => {
@@ -72,7 +90,7 @@ export async function importConfiguredAcpSession(params: Readonly<{
 
   const tag = 'provider-import:v1:' + createHash('sha256').update(JSON.stringify([machineId, backendId, remoteSessionId])).digest('hex');
   const metadata = {
-    tag, path: directoryHint, host: hostname(), machineId, flavor: `acp:${backendId}`,
+    tag, path: directory, host: hostname(), machineId, flavor: `acp:${backendId}`,
     ...(request.titleHint ? { name: request.titleHint } : {}),
     ...buildConfiguredAcpBackendSessionMetadata({ backendId, title: configured.title }),
     customAcpSessionId: remoteSessionId,
